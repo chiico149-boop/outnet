@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
 
+const ORDER_STATUSES = ['pending', 'paid', 'shipped', 'delivered', 'cancelled'];
+
 const orderSchema = new mongoose.Schema(
   {
     orderNumber: { type: String, unique: true },
@@ -23,18 +25,27 @@ const orderSchema = new mongoose.Schema(
       country: String,
       zip: String,
     },
+    subtotal: { type: Number, default: 0 },
+    discount: { type: Number, default: 0 },
+    shipping: { type: Number, default: 0 },
+    coupon: {
+      code: { type: String, default: '' },
+      percent: { type: Number, default: 0 },
+    },
     total: { type: Number, required: true },
     paymentMethod: { type: String, enum: ['card', 'paypal', 'usdt'], required: true },
     paymentRef: String,
-    status: {
-      type: String,
-      enum: ['pending', 'paid', 'shipped', 'delivered', 'cancelled'],
-      default: 'pending',
-    },
+    status: { type: String, enum: ORDER_STATUSES, default: 'pending' },
+    statusHistory: [{ _id: false, status: { type: String, enum: ORDER_STATUSES }, at: { type: Date, default: Date.now } }],
     credited: { type: Boolean, default: false },
+    // Stock is reserved (decremented) at checkout and restored once if the order is cancelled
+    stockReserved: { type: Boolean, default: false },
+    stockRestored: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
+
+orderSchema.index({ 'items.seller': 1, createdAt: -1 });
 
 orderSchema.pre('save', function (next) {
   if (!this.orderNumber) {
@@ -44,3 +55,4 @@ orderSchema.pre('save', function (next) {
 });
 
 module.exports = mongoose.model('Order', orderSchema);
+module.exports.ORDER_STATUSES = ORDER_STATUSES;

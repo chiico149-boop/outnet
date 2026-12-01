@@ -5,6 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Shopping Bag — THE OUT FIT</title>
   <meta name="description" content="Review your shopping bag and check out securely with PayPal or USDT.">
+  <meta property="og:site_name" content="THE OUT FIT">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Shopping Bag — THE OUT FIT">
+  <meta property="og:description" content="Review your shopping bag and check out securely with PayPal or USDT.">
+  <meta property="og:image" content="/images/hero.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="robots" content="noindex">
+  <script defer src="/_vercel/insights/script.js"></script>
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
@@ -18,6 +26,7 @@
     const { I, $, $$, esc, money, api, renderLayout, cart, toast } = TOF;
     await renderLayout();
     let method = 'usdt';
+    let coupon = null; // { code, percent }
     let payInfo = { usdt: {}, paypalReceiver: '' };
     try { payInfo = await api('/api/pay-info'); } catch {}
 
@@ -28,6 +37,7 @@
         return;
       }
       const sub = items.reduce((a, i) => a + i.price * i.qty, 0);
+      const disc = coupon ? Math.round(sub * coupon.percent) / 100 : 0;
       const ship = sub >= 150 ? 0 : 9.9;
       $('#cart-root').innerHTML = `
         <div class="cart-layout">
@@ -63,14 +73,23 @@
                 <div class="method ${method==='paypal'?'active':''}" data-m="paypal"><div class="m-ico">${I.paypal}</div><strong>PayPal</strong></div>
               </div>
               <div id="pay-fields"></div>
+              <div class="coupon-row"><input class="input" id="coupon-code" placeholder="Discount code" maxlength="30" value="${coupon ? esc(coupon.code) : ''}" ${coupon ? 'readonly' : ''}><button type="button" class="btn ${coupon ? 'btn-danger' : ''}" id="coupon-btn">${coupon ? 'Remove' : 'Apply'}</button></div>
               <div class="summary-row"><span>Subtotal</span><span>${money(sub)}</span></div>
+              ${coupon ? `<div class="summary-row disc"><span>Discount (${esc(coupon.code)} −${coupon.percent}%)</span><span>−${money(disc)}</span></div>` : ''}
               <div class="summary-row"><span>Shipping</span><span>${ship ? money(ship) : 'Free'}</span></div>
-              <div class="summary-row total"><span>Total</span><span>${money(sub + ship)}</span></div>
+              <div class="summary-row total"><span>Total</span><span>${money(sub - disc + ship)}</span></div>
               <button class="btn btn-gold btn-block btn-lg mt-2" id="place-order">Place order</button>
             </form>
           </div>
         </div>`;
       renderPay();
+      $('#coupon-btn').onclick = async () => {
+        if (coupon) { coupon = null; return render(); }
+        const code = $('#coupon-code').value.trim();
+        if (!code) return toast('Enter a discount code', 'error');
+        try { const r = await api('/api/coupons/validate', { method: 'POST', body: { code } }); coupon = { code: r.code, percent: r.percent }; toast(`Code ${r.code} applied: -${r.percent}%`, 'success'); render(); }
+        catch (err) { toast(err.message, 'error'); }
+      };
       $$('[data-m]').forEach(m => m.onclick = () => { method = m.dataset.m; $$('[data-m]').forEach(x => x.classList.toggle('active', x === m)); renderPay(); });
       $$('[data-inc]').forEach(b => b.onclick = () => { const it = cart.get(); it[b.dataset.inc].qty = Math.min(20, it[b.dataset.inc].qty + 1); cart.save(it); render(); });
       $$('[data-dec]').forEach(b => b.onclick = () => { const it = cart.get(); it[b.dataset.dec].qty = Math.max(1, it[b.dataset.dec].qty - 1); cart.save(it); render(); });
@@ -100,10 +119,10 @@
         const r = await api('/api/orders', { method: 'POST', body: {
           items: cart.get().map(i => ({ id: i.id, qty: i.qty, size: i.size })),
           buyer: { name: $('#b-name').value, email: $('#b-email').value, phone: $('#b-phone').value, address: $('#b-address').value, city: $('#b-city').value, zip: $('#b-zip').value, country: $('#b-country').value },
-          paymentMethod: method, payment,
+          paymentMethod: method, payment, couponCode: coupon ? coupon.code : '',
         }});
         cart.clear();
-        $('#cart-root').innerHTML = `<div class="empty"><div style="color:var(--success)">${I.check}</div><h2>Thank you for your order!</h2><p>Order <strong>${esc(r.orderNumber)}</strong> · Total ${money(r.total)}</p><p class="text-2">A confirmation will be sent to your email once payment is verified.</p><a href="/" class="btn btn-gold mt-2">Continue shopping</a></div>`;
+        $('#cart-root').innerHTML = `<div class="empty"><div style="color:var(--success)">${I.check}</div><h2>Thank you for your order!</h2><p>Order <strong>${esc(r.orderNumber)}</strong> · Total ${money(r.total)}${r.discount ? ` <span class="hint">(you saved ${money(r.discount)})</span>` : ''}</p><p class="text-2">A confirmation will be sent to your email once payment is verified. Keep your order number to track it.</p><div class="flex wrap center mt-2" style="justify-content:center"><a href="/track?number=${encodeURIComponent(r.orderNumber)}" class="btn btn-gold">Track your order</a><a href="/" class="btn">Continue shopping</a></div></div>`;
       } catch (err) { toast(err.message, 'error'); btn.disabled = false; btn.textContent = 'Place order'; }
     }
     render();

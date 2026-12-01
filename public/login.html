@@ -5,11 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Seller Login — THE OUT FIT</title>
   <meta name="description" content="Log in to your THE OUT FIT seller account to manage listings, wallet and payouts.">
+  <meta property="og:site_name" content="THE OUT FIT">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Seller Login — THE OUT FIT">
+  <meta property="og:description" content="Log in to your THE OUT FIT seller account to manage listings, wallet and payouts.">
+  <meta property="og:image" content="/images/hero.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="robots" content="noindex">
+  <script defer src="/_vercel/insights/script.js"></script>
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
   <main class="auth-wrap">
-    <div class="auth-visual" style="background-image:url('/images/products/p02_wool_coat.png')">
+    <div class="auth-visual" style="background-image:url('/images/products/p02_wool_coat.webp')">
       <div class="quote"><span class="eyebrow">Seller portal</span><h2>Welcome back to <span class="gold-text">THE OUT FIT</span></h2><p class="text-2">Manage your listings, track sales and get paid — all in one place.</p></div>
     </div>
     <div class="auth-form">
@@ -20,6 +28,7 @@
         <form id="login-form" class="mt-3">
           <div class="field"><label for="email">Email</label><input class="input" type="email" id="email" required autocomplete="email"></div>
           <div class="field"><label for="password">Password</label><input class="input" type="password" id="password" required autocomplete="current-password"></div>
+          <div style="text-align:right;margin:-6px 0 14px"><a href="/forgot-password" class="hint gold-text">Forgot password?</a></div>
           <button class="btn btn-gold btn-block btn-lg" id="login-btn">Log in</button>
         </form>
         <div class="divider">Demo account</div>

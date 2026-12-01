@@ -41,6 +41,7 @@
   };
   function showPanel() {
     $('#panel-view').classList.remove('hidden');
+    setTimeout(() => refreshBadges(), 400);
     go(tabs[location.hash.slice(1)] ? location.hash.slice(1) : 'dashboard');
   }
   async function refreshCounts() {
@@ -90,6 +91,17 @@
             catch (err) { toast(err.message, 'error'); }
           };
         }});
+    },
+    async verify(id, isVerified) {
+      try { await api(`/api/admin/sellers/${id}/verify`, { method: 'POST', body: { verified: !isVerified } }); toast(isVerified ? 'Verified badge removed' : 'Seller verified ✓', 'success'); reload(); }
+      catch (e) { toast(e.message, 'error'); }
+    },
+    async resetpw(id, name) {
+      if (!confirm('Set a temporary password for ' + name + '? Their old password stops working immediately.')) return;
+      try {
+        const r = await api(`/api/admin/sellers/${id}/reset-password`, { method: 'POST' });
+        modal('Temporary password', `<p class="text-2">Send this to the seller (<strong style="color:var(--text)">${esc(r.email)}</strong>). It is shown <strong>only once</strong>.</p><div class="addr" style="justify-content:center;font-size:1.5rem;letter-spacing:.1em;font-weight:700;color:var(--gold)">${esc(r.tempPassword)}</div><p class="hint mt-2">They can change it in Settings → Change password.</p>`);
+      } catch (e) { toast(e.message, 'error'); }
     },
     async del(id) {
       if (!confirm('Delete this seller and ALL their listings permanently?')) return;
@@ -141,24 +153,28 @@
       <td><strong>${esc(s.shopName || s.name)}</strong><div class="hint">${esc(s.name)} · ${esc(s.email)}</div></td>
       <td>${money(s.balance)}</td><td>${s.products}</td>
       <td>${s.openReports ? `<span class="pill danger">${s.openReports}</span>` : '0'}</td>
-      <td>${pill(s.status)} ${s.flagged ? '<span class="pill warning">flagged</span>' : ''}</td>
+      <td>${pill(s.status)} ${s.verified ? '<span class="pill success">✓ verified</span>' : ''} ${s.flagged ? '<span class="pill warning">flagged</span>' : ''}</td>
       <td>${date(s.createdAt)}</td>
       <td><div class="actions">
         <button class="btn btn-sm" data-a="view" data-id="${s._id}">View</button>
         <button class="btn btn-sm btn-success" data-a="credit" data-id="${s._id}" data-name="${esc(s.shopName || s.name)}">Deposit</button>
         <button class="btn btn-sm ${s.status === 'blocked' ? 'btn-success' : 'btn-danger'}" data-a="block" data-id="${s._id}" data-blocked="${s.status === 'blocked'}">${s.status === 'blocked' ? 'Unblock' : 'Block'}</button>
         <button class="btn btn-sm btn-warning" data-a="report" data-id="${s._id}" data-name="${esc(s.shopName || s.name)}">Report</button>
+        <button class="btn btn-sm" data-a="verify" data-id="${s._id}" data-v="${s.verified ? '1' : ''}">${s.verified ? 'Unverify' : 'Verify ✓'}</button>
+        <button class="btn btn-sm" data-a="resetpw" data-id="${s._id}" data-name="${esc(s.shopName || s.name)}" title="Set a temporary password">Reset password</button>
         <button class="btn btn-sm btn-danger" data-a="del" data-id="${s._id}" title="Delete">${I.x.replace('<svg', '<svg width="14"')}</button>
       </div></td></tr>`).join('') || '<tr><td colspan="7" class="center muted" style="padding:30px">No sellers found</td></tr>';
   const sellerTable = (list) => `<div class="table-wrap"><table><thead><tr><th>Seller</th><th>Balance</th><th>Listings</th><th>Reports</th><th>Status</th><th>Joined</th><th>Actions</th></tr></thead><tbody>${sellerRows(list)}</tbody></table></div>`;
   function bindSellerActions() {
     $$('[data-a]', main).forEach((b) => (b.onclick = () => {
-      const { a, id, name, blocked } = b.dataset;
+      const { a, id, name, blocked, v } = b.dataset;
       if (a === 'view') actions.view(id);
       if (a === 'credit') actions.credit(id, name);
       if (a === 'block') actions.block(id, blocked === 'true');
       if (a === 'report') actions.report(id, name);
       if (a === 'del') actions.del(id);
+      if (a === 'verify') actions.verify(id, !!v);
+      if (a === 'resetpw') actions.resetpw(id, name);
     }));
   }
 
@@ -323,7 +339,129 @@
     },
   };
 
+  // ---------- Live chat, messages, coupons, newsletter ----------
+  let chatTimer = null;
+  const ago = (d) => {
+    const s = Math.max(1, Math.round((Date.now() - new Date(d)) / 1000));
+    return s < 60 ? 'now' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd';
+  };
+  async function refreshBadges() {
+    try {
+      const s = await api('/api/admin/summary');
+      const set = (id, n) => { const el = $(id); if (el) { el.textContent = n; el.classList.toggle('hidden', !n); } };
+      set('#cnt-chat', s.unreadChats);
+      set('#cnt-msg', s.unreadMessages);
+    } catch {}
+  }
+  setInterval(() => { if (!$('#panel-view').classList.contains('hidden')) refreshBadges(); }, 15000);
+
+  Object.assign(tabs, {
+    async chat() {
+      let activeId = null;
+      let shown = 0;
+      main.innerHTML = `<div class="flex between wrap"><div><h1>Live chat</h1><p class="text-2">Customers writing from the chat button on the website. Answers appear instantly on their side.</p></div></div>
+        <div class="chat-admin mt-2"><div class="chat-list" id="chat-list"><p class="muted center" style="padding:24px">Loading…</p></div>
+        <div class="chat-view" id="chat-view"><div class="center muted" style="margin:auto;padding:30px">Select a conversation</div></div></div>`;
+
+      async function loadList() {
+        const list = await api('/api/admin/chats');
+        $('#chat-list').innerHTML = list.map((c) => `<button class="chat-item ${c._id === activeId ? 'active' : ''}" data-id="${c._id}">
+          <strong><span>${esc(c.name)} ${c.status === 'closed' ? '<span class="pill neutral">closed</span>' : ''}</span><span>${c.unread ? '<span class="un">' + c.unread + '</span>' : '<small>' + ago(c.lastMessageAt) + '</small>'}</span></strong>
+          <small>${esc(c.preview)}</small></button>`).join('') || '<p class="muted center" style="padding:24px">No conversations yet.<br>They will appear here when a visitor writes to you.</p>';
+        $$('.chat-item', main).forEach((b) => (b.onclick = () => openChat(b.dataset.id)));
+        refreshBadges();
+      }
+      async function openChat(id, keepScroll) {
+        activeId = id;
+        const t = await api('/api/admin/chats/' + id);
+        const view = $('#chat-view');
+        if (!$('#chat-reply-form', view) || view.dataset.id !== id) {
+          view.dataset.id = id;
+          shown = -1;
+          view.innerHTML = `<div class="chat-view-head"><div><strong>${esc(t.name)}</strong><div class="hint">${esc(t.email || 'no email')} · ${esc(t.page || '')}</div></div>
+            <div class="flex"><button class="btn btn-sm" id="chat-close-btn"></button><button class="btn btn-sm btn-danger" id="chat-del">Delete</button></div></div>
+            <div class="chat-body" id="admin-chat-body"></div>
+            <form class="chat-reply" id="chat-reply-form" autocomplete="off"><input class="input" id="chat-reply-text" placeholder="Type your answer…" maxlength="1500"><button class="btn btn-gold">Send</button></form>`;
+          $('#chat-reply-form', view).onsubmit = async (e) => {
+            e.preventDefault();
+            const inp = $('#chat-reply-text');
+            const text = inp.value.trim();
+            if (!text) return;
+            inp.value = '';
+            try { await api(`/api/admin/chats/${id}/reply`, { method: 'POST', body: { text } }); await openChat(id); await loadList(); }
+            catch (err) { toast(err.message, 'error'); inp.value = text; }
+          };
+          $('#chat-del', view).onclick = async () => { if (confirm('Delete this conversation?')) { await api('/api/admin/chats/' + id, { method: 'DELETE' }); view.innerHTML = '<div class="center muted" style="margin:auto;padding:30px">Select a conversation</div>'; delete view.dataset.id; activeId = null; loadList(); } };
+          $('#chat-reply-text').focus();
+        }
+        $('#chat-close-btn', view).textContent = t.status === 'closed' ? 'Reopen' : 'Close chat';
+        $('#chat-close-btn', view).onclick = async () => { await api(`/api/admin/chats/${id}/close`, { method: 'POST', body: { closed: t.status !== 'closed' } }); openChat(id); loadList(); };
+        if (shown !== t.messages.length) {
+          const body = $('#admin-chat-body', view);
+          body.innerHTML = t.messages.map((m) => `<div class="msg ${m.from === 'admin' ? 'me' : 'them'}"><div class="bubble">${esc(m.text).replace(/\n/g, '<br>')}</div><span class="t">${m.from === 'admin' ? 'You' : esc(t.name)} · ${dateTime(m.at)}</span></div>`).join('');
+          body.scrollTop = body.scrollHeight;
+          shown = t.messages.length;
+        }
+      }
+      await loadList();
+      chatTimer = setInterval(async () => {
+        if (current !== 'chat') return clearInterval(chatTimer);
+        try { await loadList(); if (activeId) await openChat(activeId, true); } catch {}
+      }, 4000);
+    },
+
+    async messages() {
+      const list = await api('/api/admin/messages');
+      main.innerHTML = `<h1>Messages</h1><p class="text-2">Messages sent from the Contact page. Reply by email.</p>
+        ${list.map((m) => `<div class="card mb-2" style="${m.read ? '' : 'border-color:var(--gold)'}">
+          <div class="flex between wrap"><div><strong>${esc(m.name)}</strong> ${m.read ? '' : '<span class="pill warning">new</span>'}<div class="hint"><a href="mailto:${esc(m.email)}?subject=Re: ${esc(m.subject || 'Your message')}" class="gold-text">${esc(m.email)}</a> · ${dateTime(m.createdAt)}</div></div>
+            <div class="flex"><a class="btn btn-sm btn-gold" href="mailto:${esc(m.email)}?subject=Re: ${esc(m.subject || 'Your message')}">Reply</a><button class="btn btn-sm" data-read="${m._id}" data-v="${m.read ? '' : '1'}">${m.read ? 'Mark unread' : 'Mark read'}</button><button class="btn btn-sm btn-danger" data-del="${m._id}">Delete</button></div></div>
+          ${m.subject ? '<h4 style="margin:12px 0 4px">' + esc(m.subject) + '</h4>' : ''}<p class="text-2 mb-0" style="white-space:pre-wrap">${esc(m.message)}</p></div>`).join('') || '<div class="card center muted" style="padding:40px">No messages yet.</div>'}`;
+      $$('[data-read]', main).forEach((b) => (b.onclick = async () => { await api(`/api/admin/messages/${b.dataset.read}/read`, { method: 'POST', body: { read: !!b.dataset.v } }); tabs.messages(); refreshBadges(); }));
+      $$('[data-del]', main).forEach((b) => (b.onclick = async () => { if (confirm('Delete this message?')) { await api('/api/admin/messages/' + b.dataset.del, { method: 'DELETE' }); tabs.messages(); refreshBadges(); } }));
+      refreshBadges();
+    },
+
+    async coupons() {
+      const list = await api('/api/admin/coupons');
+      main.innerHTML = `<div class="flex between wrap"><div><h1>Discount codes</h1><p class="text-2">Customers enter these at checkout. The newsletter gives out <strong>WELCOME10</strong>.</p></div><button class="btn btn-gold" id="cp-new">+ New code</button></div>
+        <div class="table-wrap mt-2"><table><thead><tr><th>Code</th><th>Discount</th><th>Used</th><th>Expires</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+        ${list.map((c) => `<tr><td><strong style="letter-spacing:.08em">${esc(c.code)}</strong></td><td>${c.percent}%</td><td>${c.uses}${c.maxUses ? ' / ' + c.maxUses : ''}</td><td>${c.expiresAt ? date(c.expiresAt) : '—'}</td>
+          <td>${pill(c.active ? 'active' : 'hidden')}</td><td><div class="actions"><button class="btn btn-sm" data-tg="${c._id}" data-on="${c.active ? '' : '1'}">${c.active ? 'Disable' : 'Enable'}</button><button class="btn btn-sm btn-danger" data-rm="${c._id}">Delete</button></div></td></tr>`).join('') || '<tr><td colspan="6" class="center muted" style="padding:30px">No codes yet</td></tr>'}</tbody></table></div>`;
+      $$('[data-tg]', main).forEach((b) => (b.onclick = async () => { await api('/api/admin/coupons/' + b.dataset.tg, { method: 'PUT', body: { active: !!b.dataset.on } }); tabs.coupons(); }));
+      $$('[data-rm]', main).forEach((b) => (b.onclick = async () => { if (confirm('Delete this code?')) { await api('/api/admin/coupons/' + b.dataset.rm, { method: 'DELETE' }); tabs.coupons(); } }));
+      $('#cp-new').onclick = () => modal('New discount code', `<form id="cp-form">
+          <div class="field"><label>Code</label><input class="input" id="cp-code" required maxlength="30" placeholder="e.g. SUMMER20" style="text-transform:uppercase"></div>
+          <div class="grid-2"><div class="field"><label>Discount %</label><input class="input" type="number" id="cp-pct" min="1" max="90" value="10" required></div>
+          <div class="field"><label>Max uses (optional)</label><input class="input" type="number" id="cp-max" min="1" placeholder="unlimited"></div></div>
+          <div class="field"><label>Expires on (optional)</label><input class="input" type="date" id="cp-exp"></div>
+          <button class="btn btn-gold btn-block">Create code</button></form>`, { onOpen: (m, close) => {
+            m.querySelector('#cp-form').onsubmit = async (e) => {
+              e.preventDefault();
+              try { await api('/api/admin/coupons', { method: 'POST', body: { code: m.querySelector('#cp-code').value, percent: m.querySelector('#cp-pct').value, maxUses: m.querySelector('#cp-max').value, expiresAt: m.querySelector('#cp-exp').value } }); toast('Code created', 'success'); close(); tabs.coupons(); }
+              catch (err) { toast(err.message, 'error'); }
+            };
+          }});
+    },
+
+    async subscribers() {
+      const list = await api('/api/admin/subscribers');
+      main.innerHTML = `<div class="flex between wrap"><div><h1>Newsletter</h1><p class="text-2">${list.length} subscriber${list.length === 1 ? '' : 's'} from the home page form.</p></div><button class="btn btn-gold" id="sub-csv" ${list.length ? '' : 'disabled'}>Download CSV</button></div>
+        <div class="table-wrap mt-2"><table><thead><tr><th>Email</th><th>Source</th><th>Joined</th><th></th></tr></thead><tbody>
+        ${list.map((s) => `<tr><td>${esc(s.email)}</td><td>${esc(s.source)}</td><td>${dateTime(s.createdAt)}</td><td><button class="btn btn-sm btn-danger" data-sd="${s._id}">Remove</button></td></tr>`).join('') || '<tr><td colspan="4" class="center muted" style="padding:30px">No subscribers yet</td></tr>'}</tbody></table></div>`;
+      $('#sub-csv').onclick = () => {
+        const csv = 'email,source,joined\n' + list.map((s) => [s.email, s.source, new Date(s.createdAt).toISOString()].join(',')).join('\n');
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+        a.download = 'subscribers.csv';
+        a.click();
+      };
+      $$('[data-sd]', main).forEach((b) => (b.onclick = async () => { await api('/api/admin/subscribers/' + b.dataset.sd, { method: 'DELETE' }); tabs.subscribers(); }));
+    },
+  });
+
   async function go(tab) {
+    clearInterval(chatTimer);
     current = tab;
     $$('#admin-nav [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     history.replaceState(null, '', '#' + tab);

@@ -65,9 +65,15 @@
 
   reveal();
 
-  $('#newsletter-form').addEventListener('submit', (e) => {
+  $('#newsletter-form').addEventListener('submit', async (e) => {
     e.preventDefault();
-    toast('Thanks for subscribing! Check your inbox for 10% off.', 'success');
-    e.target.reset();
+    const btn = $('#newsletter-btn');
+    btn.disabled = true;
+    try {
+      const r = await api('/api/newsletter', { method: 'POST', body: { email: $('#newsletter-email').value } });
+      e.target.reset();
+      TOF.modal('You are on the list! 🎉', '<p class="text-2">' + esc(r.message) + '</p><p>Use this code at checkout for <strong>10% off</strong> your first order:</p><div class="addr" style="justify-content:center;font-size:1.4rem;letter-spacing:.15em;font-weight:700;color:var(--gold)">' + esc(r.code) + '</div><a class="btn btn-gold btn-block mt-2" href="/shop">Start shopping</a>');
+    } catch (err) { toast(err.message, 'error'); }
+    btn.disabled = false;
   });
 })();

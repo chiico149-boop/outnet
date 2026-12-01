@@ -75,21 +75,65 @@ const TOF = (() => {
     return `<div class="${cls} avatar-fallback">${esc(initials(user?.shopName || user?.name))}</div>`;
   }
 
+  const vBadge = (s) =>
+    s && s.verified
+      ? '<span class="vbadge" title="Verified seller"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 12 5 5L20 7"/></svg></span>'
+      : '';
+
+  // Wishlist (saved in the browser, no login needed)
+  const WISH_KEY = 'tof_wishlist';
+  const wish = {
+    get() {
+      try {
+        return JSON.parse(localStorage.getItem(WISH_KEY)) || [];
+      } catch {
+        return [];
+      }
+    },
+    has: (id) => wish.get().includes(id),
+    toggle(id) {
+      let l = wish.get();
+      const on = !l.includes(id);
+      l = on ? [id, ...l].slice(0, 60) : l.filter((x) => x !== id);
+      localStorage.setItem(WISH_KEY, JSON.stringify(l));
+      updateWishCount();
+      return on;
+    },
+    remove(id) {
+      localStorage.setItem(WISH_KEY, JSON.stringify(wish.get().filter((x) => x !== id)));
+      updateWishCount();
+    },
+  };
+  function updateWishCount() {
+    const el = $('#wish-count');
+    if (el) {
+      const n = wish.get().length;
+      el.textContent = n;
+      el.classList.toggle('hidden', !n);
+    }
+  }
+  const heartBtn = (id, cls = '') =>
+    `<button type="button" class="wish-btn ${cls} ${wish.has(id) ? 'on' : ''}" data-wish="${id}" aria-label="Save to wishlist"><svg viewBox="0 0 24 24" stroke-width="1.8"><path d="M12 21s-7.5-4.6-9.5-9.3C1.2 8.4 3 5 6.4 5c2 0 3.5 1.1 4.3 2.4h.6C12.1 6.1 13.6 5 15.6 5 19 5 20.8 8.4 19.5 11.7 17.5 16.4 12 21 12 21z" transform="translate(0 -.5)"/></svg></button>`;
+  const stockTag = (p) =>
+    p.stock <= 0 ? '<span class="tag tag-out">SOLD OUT</span>' : p.stock <= 5 ? `<span class="tag tag-low">ONLY ${p.stock} LEFT</span>` : '';
+
   function productCard(p) {
     const off = p.comparePrice > p.price ? Math.round((1 - p.price / p.comparePrice) * 100) : 0;
     const s = p.seller || {};
+    const soldOut = p.stock !== undefined && p.stock <= 0;
     return `
-      <article class="product-card reveal">
+      <article class="product-card reveal ${soldOut ? 'is-soldout' : ''}">
         <a href="/product?id=${p._id}" class="media">
-          ${off ? `<span class="tag">-${off}%</span>` : p.featured ? '<span class="tag">BESTSELLER</span>' : ''}
+          ${soldOut || (p.stock !== undefined && p.stock <= 5) ? stockTag(p) : off ? `<span class="tag">-${off}%</span>` : p.featured ? '<span class="tag">BESTSELLER</span>' : ''}
           <img src="${esc(p.images?.[0])}" alt="${esc(p.title)}" loading="lazy">
-          <div class="quick"><button class="btn btn-gold btn-block btn-sm" data-add="${p._id}">${I.bag} Add to bag</button></div>
+          ${soldOut ? '' : `<div class="quick"><button class="btn btn-gold btn-block btn-sm" data-add="${p._id}">${I.bag} Add to bag</button></div>`}
         </a>
+        ${heartBtn(p._id, 'on-card')}
         <div class="body">
           <span class="cat">${esc(p.category?.name || '')}</span>
           <h3><a href="/product?id=${p._id}">${esc(p.title)}</a></h3>
           <div class="rating-line">${stars(p.rating)} <span>${p.rating ? p.rating.toFixed(1) : '—'} (${p.numReviews || 0})</span></div>
-          <div class="seller-line">${I.store.replace('<svg', '<svg width="14" height="14"')}<a href="/seller?id=${s._id}">${esc(s.shopName || s.name || 'Seller')}</a></div>
+          <div class="seller-line">${I.store.replace('<svg', '<svg width="14" height="14"')}<a href="/seller?id=${s._id}">${esc(s.shopName || s.name || 'Seller')}</a>${vBadge(s)}</div>
           <div class="price-row"><span class="price">${money(p.price)}</span>${off ? `<span class="compare">${money(p.comparePrice)}</span>` : ''}</div>
         </div>
       </article>`;
@@ -168,11 +212,21 @@ const TOF = (() => {
     list.forEach((p) => productCache.set(p._id, p));
   }
   document.addEventListener('click', (e) => {
+    const w = e.target.closest('[data-wish]');
+    if (w) {
+      e.preventDefault();
+      e.stopPropagation();
+      const on = wish.toggle(w.dataset.wish);
+      $$(`[data-wish="${w.dataset.wish}"]`).forEach((b) => b.classList.toggle('on', on));
+      toast(on ? 'Saved to your wishlist ♥' : 'Removed from wishlist');
+      return;
+    }
     const b = e.target.closest('[data-add]');
     if (!b) return;
     e.preventDefault();
     const p = productCache.get(b.dataset.add);
     if (p) {
+      if (p.stock !== undefined && p.stock <= 0) return toast('Sorry, this item is sold out', 'error');
       if (p.sizes?.length) location.href = '/product?id=' + p._id;
       else cart.add(p);
     }
@@ -208,6 +262,7 @@ const TOF = (() => {
           <div class="header-actions">
             <a href="/shop" class="btn btn-sm btn-dark"><span class="btn-text">Shop all</span>${I.grid.replace('<svg', '<svg class="m-only"')}</a>
             <a href="/login" class="btn btn-sm" id="account-btn">${I.user}<span class="btn-text">Seller login</span></a>
+            <a href="/wishlist" class="icon-btn" id="wish-btn" aria-label="Wishlist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20.5s-7.5-4.6-9.5-9.3C1.2 7.9 3 4.5 6.4 4.5c2 0 3.5 1.1 4.3 2.4h.6c.8-1.3 2.3-2.4 4.3-2.4 3.4 0 5.2 3.4 3.9 6.7-2 4.7-7.5 9.3-7.5 9.3z"/></svg><span class="badge-count hidden" id="wish-count">0</span></a>
             <a href="/cart" class="icon-btn" id="cart-btn" aria-label="Shopping bag">${I.bag}<span class="badge-count hidden" id="cart-count">0</span></a>
           </div>
         </div>
@@ -234,18 +289,29 @@ const TOF = (() => {
             <li><a href="/dashboard">Seller dashboard</a></li>
           </ul></div>
           <div><h4>Help</h4><ul>
-            <li><a href="/shop">All products</a></li>
+            <li><a href="/track">Track order</a></li>
+            <li><a href="/contact">Contact us</a></li>
+            <li><a href="/shipping-policy">Shipping Policy</a></li>
+            <li><a href="/refund-policy">Refund &amp; Returns</a></li>
             <li><a href="/cart">Shopping bag</a></li>
             <li><a href="mailto:support@theoutfit.com">support@theoutfit.com</a></li>
           </ul></div>
         </div>
-        <div class="footer-bottom"><span>© ${new Date().getFullYear()} THE OUT FIT. All rights reserved.</span><span>Secure payments · PayPal · USDT</span></div>
+        <div class="footer-bottom"><span>© ${new Date().getFullYear()} THE OUT FIT. All rights reserved.</span><span class="footer-legal" style="display:flex;gap:18px;flex-wrap:wrap"><a href="/about">About</a><a href="/contact">Contact</a><a href="/terms">Terms of Service</a><a href="/privacy">Privacy Policy</a><a href="/refund-policy">Refund &amp; Returns</a><a href="/shipping-policy">Shipping Policy</a></span><span>Secure payments · PayPal · USDT</span></div>
       </div>`;
     document.body.appendChild(footer);
 
     updateCartCount();
+    updateWishCount();
 
-    // Account state
+    // Live chat + WhatsApp buttons (script loads on demand)
+    if (!document.getElementById('tof-chat-js')) {
+      const s = document.createElement('script');
+      s.id = 'tof-chat-js';
+      s.src = '/js/chat.js';
+      s.defer = true;
+      document.body.appendChild(s);
+    }
     api('/api/auth/me')
       .then(({ user }) => {
         const b = $('#account-btn');
@@ -293,5 +359,5 @@ const TOF = (() => {
     });
   }
 
-  return { I, $, $$, esc, money, date, dateTime, qs, initials, api, stars, avatar, productCard, toast, modal, cart, cacheProducts, loadCategories, renderLayout, reveal, compressImage };
+  return { I, $, $$, esc, money, date, dateTime, qs, initials, api, stars, avatar, productCard, toast, modal, cart, wish, heartBtn, vBadge, stockTag, cacheProducts, loadCategories, renderLayout, reveal, compressImage };
 })();

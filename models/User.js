@@ -28,7 +28,12 @@ const userSchema = new mongoose.Schema(
     balance: { type: Number, default: 0, min: 0 },
     status: { type: String, enum: ['active', 'blocked'], default: 'active' },
     flagged: { type: Boolean, default: false },
+    verified: { type: Boolean, default: false },
     reports: [reportSchema],
+
+    // Password reset (sha256 hash of a single-use token, never the token itself)
+    resetTokenHash: { type: String, select: false },
+    resetTokenExpires: { type: Date, select: false },
 
     payout: {
       paypalEmail: { type: String, default: '' },
@@ -48,6 +53,7 @@ userSchema.methods.toPublic = function () {
     bio: this.bio,
     avatar: this.avatar,
     country: this.country,
+    verified: !!this.verified,
     createdAt: this.createdAt,
   };
 };

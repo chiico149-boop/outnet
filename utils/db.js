@@ -41,6 +41,12 @@ async function connectDB() {
         const { seedDatabase } = require('./seedData');
         await seedDatabase({ wipe: false, quiet: true });
       }
+      // Idempotent data migrations (cheap no-op when there is nothing to migrate; never crashes the app)
+      try {
+        await require('./migrations').runMigrations();
+      } catch (err) {
+        console.error('Migration error:', err.message);
+      }
     })().catch((err) => {
       g.ready = null;
       console.error('Bootstrap error:', err.message);

@@ -5,6 +5,7 @@ const { saveImages, deleteImages } = require('../utils/images');
 const Product = require('../models/Product');
 const Category = require('../models/Category');
 const Order = require('../models/Order');
+const Transaction = require('../models/Transaction');
 const upload = require('../middleware/upload');
 const { requireSeller } = require('../middleware/auth');
 
@@ -42,14 +43,81 @@ router.get('/stats', async (req, res) => {
       amount: items.reduce((a, i) => a + i.price * i.qty, 0),
     };
   });
+  // Earnings of the last 30 days (credited sales), one bucket per day
+  const since = new Date();
+  since.setHours(0, 0, 0, 0);
+  since.setDate(since.getDate() - 29);
+  const sales = await Transaction.find({ user: sellerId, type: 'sale', status: 'approved', createdAt: { $gte: since } }).select('amount createdAt').lean();
+  const buckets = new Map();
+  for (let i = 0; i < 30; i++) {
+    const d = new Date(since);
+    d.setDate(since.getDate() + i);
+    buckets.set(d.toISOString().slice(0, 10), { date: d.toISOString().slice(0, 10), amount: 0, orders: 0 });
+  }
+  for (const t of sales) {
+    const b = buckets.get(new Date(t.createdAt).toISOString().slice(0, 10));
+    if (b) {
+      b.amount = Math.round((b.amount + t.amount) * 100) / 100;
+      b.orders += 1;
+    }
+  }
+  const chart = [...buckets.values()];
   res.json({
     balance: req.user.balance,
     listings: listings.length,
     active: listings.filter((p) => p.status === 'active').length,
     sales: listings.reduce((a, p) => a + (p.sales || 0), 0),
     reviews: listings.reduce((a, p) => a + (p.numReviews || 0), 0),
+    lowStock: listings.filter((p) => p.status === 'active' && p.stock <= 5).length,
+    chart,
+    revenue30: Math.round(chart.reduce((a, b) => a + b.amount, 0) * 100) / 100,
+    orders30: chart.reduce((a, b) => a + b.orders, 0),
     orders: myOrders,
   });
+});
+
+// POST /api/seller/products/bulk  { rows: [{ title, price, compare_price, category, description, image_url, sizes, colors, stock }] }
+router.post('/products/bulk', async (req, res) => {
+  const rows = Array.isArray(req.body.rows) ? req.body.rows.slice(0, 100) : [];
+  if (!rows.length) return res.status(400).json({ message: 'No rows to import' });
+  const cats = await Category.find().lean();
+  const byKey = new Map();
+  cats.forEach((c) => {
+    byKey.set(c.slug.toLowerCase(), c._id);
+    byKey.set(c.name.toLowerCase(), c._id);
+  });
+  const pipe = (v) => String(v || '').split(/[|,]/).map((s) => s.trim()).filter(Boolean).slice(0, 20);
+  const created = [];
+  const failed = [];
+  for (const [i, r] of rows.entries()) {
+    const line = i + 2; // spreadsheet line (row 1 = header)
+    try {
+      const title = String(r.title || '').trim();
+      if (title.length < 3) throw new Error('Title must be at least 3 characters');
+      const price = Number(r.price);
+      if (!(price > 0)) throw new Error('Invalid price');
+      const cat = byKey.get(String(r.category || '').trim().toLowerCase());
+      if (!cat) throw new Error(`Unknown category "${r.category || ''}"`);
+      const image = String(r.image_url || '').trim();
+      if (!/^https?:\/\/\S+$/i.test(image)) throw new Error('image_url must be a full http(s) link');
+      const doc = await Product.create({
+        title: title.slice(0, 140),
+        description: String(r.description || '').slice(0, 3000),
+        price: Math.round(price * 100) / 100,
+        comparePrice: Number(r.compare_price) > price ? Number(r.compare_price) : 0,
+        category: cat,
+        stock: Math.max(0, parseInt(r.stock, 10) || 0),
+        sizes: pipe(r.sizes),
+        colors: pipe(r.colors),
+        images: [image],
+        seller: req.user._id,
+      });
+      created.push(doc._id);
+    } catch (err) {
+      failed.push({ line, title: String(r.title || '').slice(0, 60), error: err.message });
+    }
+  }
+  res.status(created.length ? 201 : 400).json({ ok: created.length > 0, created: created.length, failed, message: `${created.length} listing(s) created${failed.length ? `, ${failed.length} failed` : ''}` });
 });
 
 // GET /api/seller/products
@@ -164,7 +232,7 @@ router.post('/catalog/:id/choose', async (req, res) => {
     comparePrice: src.comparePrice > price ? src.comparePrice : 0,
     images: src.images,
     category: src.category,
-    stock: src.stock,
+    stock: req.body.stock !== undefined ? Math.max(0, parseInt(req.body.stock, 10) || 0) : Math.min(src.stock, 50),
     sizes: src.sizes,
     colors: src.colors,
     seller: req.user._id,

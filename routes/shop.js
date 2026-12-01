@@ -6,7 +6,10 @@ const Product = require('../models/Product');
 const Review = require('../models/Review');
 const User = require('../models/User');
 const Order = require('../models/Order');
+const Coupon = require('../models/Coupon');
 const { validEmail, depositAddresses, depositNetworks } = require('../utils/payments');
+const mailer = require('../utils/mailer');
+const rateLimit = require('../middleware/rateLimit');
 
 const router = express.Router();
 const isId = (id) => mongoose.isValidObjectId(id);
@@ -26,7 +29,7 @@ async function publicFilter(extra = {}) {
   };
 }
 
-const SELLER_FIELDS = 'name shopName avatar country createdAt';
+const SELLER_FIELDS = 'name shopName avatar country verified createdAt';
 
 // GET /api/images/:id  - uploaded photos stored in MongoDB
 router.get('/images/:id', async (req, res) => {
@@ -61,6 +64,11 @@ router.get('/products', async (req, res) => {
     extra.category = cat._id;
   }
   if (seller && isId(seller)) extra.seller = seller;
+  if (req.query.ids) {
+    // Fresh data for the wishlist / cart (max 60 ids)
+    const ids = String(req.query.ids).split(',').filter(isId).slice(0, 60);
+    extra._id = { $in: ids };
+  }
   if (featured === '1') extra.featured = true;
   if (q) extra.title = { $regex: escapeRx(q), $options: 'i' };
   if (min || max) {
@@ -171,6 +179,7 @@ router.get('/sellers/:id', async (req, res) => {
       bio: seller.bio,
       avatar: seller.avatar,
       country: seller.country,
+      verified: !!seller.verified,
       createdAt: seller.createdAt,
       rating: Math.round(rating * 10) / 10,
       reviews: products.reduce((a, p) => a + p.numReviews, 0),
@@ -200,50 +209,166 @@ router.get('/pay-info', (req, res) => {
   res.json({ usdt, paypalReceiver: process.env.PAYPAL_RECEIVER_EMAIL || '' });
 });
 
+
 // POST /api/orders  (guest checkout)
+// Validates stock and the discount code server-side, reserves stock atomically, then creates the order.
+const SHIPPING_FEE = 9.9;
+const FREE_SHIPPING_OVER = 150;
+const round2 = (n) => Math.round(n * 100) / 100;
+
 router.post('/orders', async (req, res) => {
+  const { items, buyer, paymentMethod, payment = {}, couponCode } = req.body;
+  if (!Array.isArray(items) || !items.length) return res.status(400).json({ message: 'Your cart is empty' });
+  if (!buyer || !String(buyer.name || '').trim() || !validEmail(buyer.email) || !String(buyer.address || '').trim()) {
+    return res.status(400).json({ message: 'Please fill in name, valid email and address' });
+  }
+  if (!['paypal', 'usdt'].includes(paymentMethod)) return res.status(400).json({ message: 'Choose a payment method' });
+
+  let paymentRef = '';
+  if (paymentMethod === 'paypal') {
+    if (!validEmail(payment.paypalEmail)) return res.status(400).json({ message: 'Enter your PayPal email' });
+    paymentRef = 'PayPal ' + payment.paypalEmail;
+  } else {
+    const network = depositNetworks().includes(payment.network) ? payment.network : 'TRC20';
+    paymentRef = `USDT ${network} → ${depositAddresses()[network]}`;
+  }
+
+  const clean = (v, n) => String(v || '').trim().slice(0, n);
+  const buyerDoc = {
+    name: clean(buyer.name, 100),
+    email: clean(buyer.email, 160).toLowerCase(),
+    phone: clean(buyer.phone, 40),
+    address: clean(buyer.address, 300),
+    city: clean(buyer.city, 100),
+    zip: clean(buyer.zip, 20),
+    country: clean(buyer.country, 80),
+  };
+
+  // 1. Load products and check availability
+  const blocked = (await blockedSellerIds()).map(String);
+  const orderItems = [];
+  const need = new Map(); // productId -> { qty, product }
+  for (const it of items.slice(0, 50)) {
+    if (!isId(it.id)) continue;
+    const p = await Product.findOne({ _id: it.id, isCatalog: false, status: 'active' });
+    if (!p || blocked.includes(String(p.seller))) continue;
+    const qty = Math.max(1, Math.min(parseInt(it.qty, 10) || 1, 20));
+    orderItems.push({ product: p._id, seller: p.seller, title: p.title, image: p.images[0], price: p.price, qty, size: clean(it.size, 20) });
+    const key = String(p._id);
+    need.set(key, { qty: (need.get(key)?.qty || 0) + qty, product: p });
+  }
+  if (!orderItems.length) return res.status(400).json({ message: 'Products in your cart are no longer available' });
+  for (const { qty, product } of need.values()) {
+    if (product.stock < qty) {
+      return res.status(409).json({
+        message: product.stock > 0 ? `Only ${product.stock} left of "${product.title}". Please lower the quantity.` : `"${product.title}" is sold out. Please remove it from your bag.`,
+        productId: product._id,
+        stock: product.stock,
+      });
+    }
+  }
+
+  // 2. Discount code (never trust the client: recompute everything here)
+  let coupon = null;
+  if (couponCode && String(couponCode).trim()) {
+    const r = await Coupon.check(couponCode);
+    if (r.error) return res.status(400).json({ message: r.error, coupon: true });
+    coupon = r.coupon;
+  }
+  const subtotal = round2(orderItems.reduce((a, i) => a + i.price * i.qty, 0));
+  const discount = coupon ? round2((subtotal * coupon.percent) / 100) : 0;
+  const shipping = subtotal >= FREE_SHIPPING_OVER ? 0 : SHIPPING_FEE;
+  const total = round2(subtotal - discount + shipping);
+
+  // 3. Reserve stock atomically ($gte guard prevents overselling under concurrency)
+  const reserved = [];
+  const rollback = async () => {
+    for (const r of reserved) await Product.updateOne({ _id: r.id }, { $inc: { stock: r.qty } });
+  };
+  for (const [id, { qty, product }] of need) {
+    const ok = await Product.updateOne({ _id: id, stock: { $gte: qty } }, { $inc: { stock: -qty } });
+    if (!ok.modifiedCount) {
+      await rollback();
+      return res.status(409).json({ message: `Sorry, "${product.title}" just sold out or has fewer units left. Please update your bag.`, productId: id });
+    }
+    reserved.push({ id, qty });
+  }
+
+  // 4. Count the coupon use atomically
+  if (coupon) {
+    const redeemed = await Coupon.redeem(coupon._id);
+    if (!redeemed) {
+      await rollback();
+      return res.status(400).json({ message: 'This discount code is no longer available', coupon: true });
+    }
+  }
+
+  // 5. Create the order
+  let order;
   try {
-    const { items, buyer, paymentMethod, payment = {} } = req.body;
-    if (!Array.isArray(items) || !items.length) return res.status(400).json({ message: 'Your cart is empty' });
-    if (!buyer || !buyer.name || !validEmail(buyer.email) || !buyer.address) {
-      return res.status(400).json({ message: 'Please fill in name, valid email and address' });
-    }
-    if (!['paypal', 'usdt'].includes(paymentMethod)) return res.status(400).json({ message: 'Choose a payment method' });
-
-    let paymentRef = '';
-    if (paymentMethod === 'paypal') {
-      if (!validEmail(payment.paypalEmail)) return res.status(400).json({ message: 'Enter your PayPal email' });
-      paymentRef = 'PayPal ' + payment.paypalEmail;
-    } else {
-      const network = depositNetworks().includes(payment.network) ? payment.network : 'TRC20';
-      paymentRef = `USDT ${network} → ${depositAddresses()[network]}`;
-    }
-
-    const blocked = (await blockedSellerIds()).map(String);
-    const orderItems = [];
-    let total = 0;
-    for (const it of items.slice(0, 50)) {
-      if (!isId(it.id)) continue;
-      const p = await Product.findOne({ _id: it.id, isCatalog: false, status: 'active' });
-      if (!p || blocked.includes(String(p.seller))) continue;
-      const qty = Math.max(1, Math.min(parseInt(it.qty, 10) || 1, 20));
-      orderItems.push({ product: p._id, seller: p.seller, title: p.title, image: p.images[0], price: p.price, qty, size: it.size || '' });
-      total += p.price * qty;
-    }
-    if (!orderItems.length) return res.status(400).json({ message: 'Products in your cart are no longer available' });
-
-    const order = await Order.create({
+    order = await Order.create({
       items: orderItems,
-      buyer,
-      total: Math.round(total * 100) / 100,
+      buyer: buyerDoc,
+      subtotal,
+      discount,
+      shipping,
+      coupon: coupon ? { code: coupon.code, percent: coupon.percent } : undefined,
+      total,
       paymentMethod,
       paymentRef,
+      statusHistory: [{ status: 'pending', at: new Date() }],
+      stockReserved: true,
     });
-    res.status(201).json({ ok: true, orderNumber: order.orderNumber, total: order.total });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: 'Could not place order' });
+    await rollback();
+    if (coupon) await Coupon.updateOne({ _id: coupon._id, uses: { $gt: 0 } }, { $inc: { uses: -1 } });
+    return res.status(500).json({ message: 'Could not place order' });
   }
+
+  // 6. Emails (optional provider; never fails the request)
+  const base = mailer.siteUrl(req);
+  const sellerIds = [...new Set(orderItems.map((i) => String(i.seller)))];
+  const sellers = await User.find({ _id: { $in: sellerIds } }).select('name shopName email').lean();
+  await Promise.allSettled([
+    mailer.orderConfirmation(order, base),
+    ...sellers.map((s) => mailer.newSale(s, order, orderItems.filter((i) => String(i.seller) === String(s._id)), base)),
+  ]);
+
+  res.status(201).json({ ok: true, orderNumber: order.orderNumber, subtotal, discount, shipping, total: order.total });
+});
+
+// GET /api/orders/track?number=&email=   (both must match)
+router.get('/orders/track', async (req, res) => {
+  const number = String(req.query.number || '').trim().toUpperCase();
+  const email = String(req.query.email || '').trim().toLowerCase();
+  if (!number || !validEmail(email)) return res.status(400).json({ message: 'Enter your order number and email' });
+
+  const key = 'track:' + rateLimit.clientIp(req);
+  const wait = await rateLimit.lockedFor(key);
+  if (wait) return res.status(429).json({ message: `Too many attempts. Try again in ${rateLimit.minutes(wait)} min.` });
+
+  const order = await Order.findOne({ orderNumber: number }).lean();
+  if (!order || String(order.buyer.email || '').toLowerCase() !== email) {
+    await rateLimit.hit(key, 20);
+    return res.status(404).json({ message: 'No order found with this number and email' });
+  }
+  const history = order.statusHistory?.length ? order.statusHistory : [{ status: 'pending', at: order.createdAt }];
+  res.json({
+    orderNumber: order.orderNumber,
+    status: order.status,
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
+    history,
+    buyer: { name: order.buyer.name, city: order.buyer.city, country: order.buyer.country },
+    items: order.items.map((i) => ({ product: i.product, title: i.title, image: i.image, price: i.price, qty: i.qty, size: i.size })),
+    subtotal: order.subtotal || order.total,
+    discount: order.discount || 0,
+    shipping: order.shipping || 0,
+    coupon: order.coupon?.code ? order.coupon : null,
+    total: order.total,
+    paymentMethod: order.paymentMethod,
+  });
 });
 
 module.exports = router;

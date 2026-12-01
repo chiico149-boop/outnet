@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Wishlist — THE OUT FIT</title>
+  <meta name="description" content="Your saved favourites at THE OUT FIT.">
+  <meta name="robots" content="noindex">
+  <meta property="og:site_name" content="THE OUT FIT">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="My Wishlist — THE OUT FIT">
+  <meta property="og:description" content="Your saved favourites at THE OUT FIT.">
+  <meta property="og:image" content="/images/hero.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <script defer src="/_vercel/insights/script.js"></script>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <main class="container">
+    <section class="page-hero" style="background:none;padding-bottom:20px"><h1>My wishlist</h1><p class="text-2" id="wl-sub">Your saved favourites.</p></section>
+    <div id="wl-root" class="mb-4"></div>
+  </main>
+  <script src="/js/common.js"></script>
+  <script>
+  (async () => {
+    const { I, $, api, renderLayout, productCard, cacheProducts, reveal, wish } = TOF;
+    await renderLayout();
+    async function draw() {
+      const ids = wish.get();
+      if (!ids.length) {
+        $('#wl-sub').textContent = 'Nothing saved yet.';
+        $('#wl-root').innerHTML = '<div class="wish-empty"><div style="font-size:3rem">♡</div><h2>Your wishlist is empty</h2><p>Tap the heart on any product to save it for later.</p><a class="btn btn-gold mt-2" href="/shop">Discover products</a></div>';
+        return;
+      }
+      $('#wl-root').innerHTML = '<div class="product-grid">' + ids.map(() => '<div class="product-card skeleton" style="aspect-ratio:1/1.5"></div>').join('') + '</div>';
+      let items = [];
+      try { items = (await api('/api/products?limit=60&ids=' + ids.join(','))).items; } catch {}
+      // drop products that no longer exist
+      const live = new Set(items.map(p => p._id));
+      ids.filter(i => !live.has(i)).forEach(i => wish.remove(i));
+      items.sort((a, b) => ids.indexOf(a._id) - ids.indexOf(b._id));
+      $('#wl-sub').textContent = items.length + ' saved item' + (items.length === 1 ? '' : 's');
+      if (!items.length) return draw();
+      cacheProducts(items);
+      $('#wl-root').innerHTML = '<div class="product-grid">' + items.map(productCard).join('') + '</div><p class="hint mt-3">Tap the heart on a product to remove it.</p>';
+      reveal();
+    }
+    draw();
+    // when a heart is clicked on this page, refresh the list shortly after
+    document.addEventListener('click', e => { if (e.target.closest('[data-wish]')) setTimeout(draw, 350); });
+  })();
+  </script>
+</body>
+</html>

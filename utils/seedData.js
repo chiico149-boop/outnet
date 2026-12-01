@@ -8,8 +8,10 @@ const Review = require('../models/Review');
 const Transaction = require('../models/Transaction');
 const Order = require('../models/Order');
 const ensureAdmin = require('./ensureAdmin');
+const Coupon = require('../models/Coupon');
+const extraProducts = require('./extraProducts');
 
-const IMG = (f) => `/images/products/${f}.png`;
+const IMG = (f) => `/images/products/${f}.webp`;
 
 const categories = [
   { name: 'Women', slug: 'women', description: 'Dresses, coats & knitwear', image: IMG('p01_satin_dress') },
@@ -32,6 +34,7 @@ const sellers = [
     bio: 'Parisian-inspired womenswear and fine jewelry. Timeless pieces crafted for the modern woman.',
     avatar: IMG('p17_pearl_necklace'),
     balance: 1250.5,
+    verified: true,
   },
   {
     key: 'urban',
@@ -52,6 +55,7 @@ const sellers = [
     bio: 'Curated luxury leather goods and statement watches. Quality you can feel.',
     avatar: IMG('p10_quilted_bag'),
     balance: 2310.75,
+    verified: true,
   },
   {
     key: 'stride',
@@ -151,6 +155,65 @@ const randRating = () => {
 };
 const daysAgo = (d) => new Date(Date.now() - d * 86400000);
 
+// Creates the master-catalog item + the seller listing (+ a few reviews) for one demo product
+async function createProductPair(p, { catBySlug, sellerDocs, admin, idx = 0, total = 1 }) {
+  const cat = catBySlug[p.cat];
+  const catalogItem = await Product.create({
+    title: p.title,
+    description: p.desc,
+    price: Math.round(p.price * 0.55 * 100) / 100,
+    images: [IMG(p.img)],
+    category: cat._id,
+    seller: admin._id,
+    stock: 500,
+    sizes: p.sizes,
+    colors: p.colors,
+    isCatalog: true,
+  });
+  const listing = await Product.create({
+    title: p.title,
+    description: p.desc,
+    price: p.price,
+    comparePrice: p.compare,
+    images: [IMG(p.img)],
+    category: cat._id,
+    seller: sellerDocs[p.seller]._id,
+    stock: p.stock !== undefined ? p.stock : 20 + Math.floor(Math.random() * 120),
+    sizes: p.sizes,
+    colors: p.colors,
+    featured: !!p.featured,
+    sales: 10 + Math.floor(Math.random() * 400),
+    sourceProduct: catalogItem._id,
+    createdAt: daysAgo(total - idx),
+  });
+  const n = 3 + Math.floor(Math.random() * 4);
+  const used = new Set();
+  const reviews = [];
+  for (let k = 0; k < n; k++) {
+    let name;
+    do name = pick(reviewers);
+    while (used.has(name));
+    used.add(name);
+    const rating = randRating();
+    reviews.push({ product: listing._id, name, rating, comment: pick(comments[rating]), createdAt: daysAgo(Math.floor(Math.random() * 60) + 1) });
+  }
+  await Review.insertMany(reviews);
+  await Review.recalc(listing._id);
+  return listing;
+}
+
+// Adds the extra products that are not in the database yet (matched by image path). Idempotent.
+async function addExtraProducts({ catBySlug, sellerDocs, admin }) {
+  let added = 0;
+  for (const [i, p] of extraProducts.entries()) {
+    if (!catBySlug[p.cat] || !sellerDocs[p.seller]) continue;
+    if (await Product.exists({ images: IMG(p.img), isCatalog: false })) continue;
+    await createProductPair(p, { catBySlug, sellerDocs, admin, idx: i, total: extraProducts.length });
+    added++;
+  }
+  return added;
+}
+
 async function seedDatabase({ wipe = true, quiet = false } = {}) {
   const log = (...a) => !quiet && console.log(...a);
   if (wipe) {
@@ -191,57 +254,19 @@ async function seedDatabase({ wipe = true, quiet = false } = {}) {
       bio: s.bio,
       avatar: s.avatar,
       balance: s.balance,
-      role: 'seller',
+      verified: !!s.verified,
       payout: { paypalEmail: s.email.replace('@theoutfit.com', '@paypal.me') },
     });
   }
 
   for (const [i, p] of products.entries()) {
-    const cat = catBySlug[p.cat];
-    // master catalog item (supplier cost ~55% of retail)
-    const catalogItem = await Product.create({
-      title: p.title,
-      description: p.desc,
-      price: Math.round(p.price * 0.55 * 100) / 100,
-      images: [IMG(p.img)],
-      category: cat._id,
-      seller: admin._id,
-      stock: 500,
-      sizes: p.sizes,
-      colors: p.colors,
-      isCatalog: true,
-    });
-    // seller listing based on the catalog item
-    const listing = await Product.create({
-      title: p.title,
-      description: p.desc,
-      price: p.price,
-      comparePrice: p.compare,
-      images: [IMG(p.img)],
-      category: cat._id,
-      seller: sellerDocs[p.seller]._id,
-      stock: 20 + Math.floor(Math.random() * 120),
-      sizes: p.sizes,
-      colors: p.colors,
-      featured: !!p.featured,
-      sales: 10 + Math.floor(Math.random() * 400),
-      sourceProduct: catalogItem._id,
-      createdAt: daysAgo(products.length - i),
-    });
-    const n = 3 + Math.floor(Math.random() * 4);
-    const used = new Set();
-    const reviews = [];
-    for (let k = 0; k < n; k++) {
-      let name;
-      do name = pick(reviewers);
-      while (used.has(name));
-      used.add(name);
-      const rating = randRating();
-      reviews.push({ product: listing._id, name, rating, comment: pick(comments[rating]), createdAt: daysAgo(Math.floor(Math.random() * 60) + 1) });
-    }
-    await Review.insertMany(reviews);
-    await Review.recalc(listing._id);
+    await createProductPair(p, { catBySlug, sellerDocs, admin, idx: i, total: products.length });
   }
+  await addExtraProducts({ catBySlug, sellerDocs, admin });
+
+  // Discount codes + newsletter welcome code
+  await Coupon.updateOne({ code: 'WELCOME10' }, { $setOnInsert: { code: 'WELCOME10', percent: 10, active: true } }, { upsert: true });
+  await Coupon.updateOne({ code: 'SUMMER20' }, { $setOnInsert: { code: 'SUMMER20', percent: 20, active: true, maxUses: 100 } }, { upsert: true });
 
   // Sample wallet activity
   const { elan, urban, luxe, stride } = sellerDocs;
@@ -262,4 +287,4 @@ async function seedDatabase({ wipe = true, quiet = false } = {}) {
   log(`  Admin panel: /the-outfit-admin  user: ${process.env.ADMIN_USER || 'admin'}`);
 }
 
-module.exports = { seedDatabase };
+module.exports = { seedDatabase, addExtraProducts };

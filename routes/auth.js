@@ -1,24 +1,35 @@
 const express = require('express');
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const { SELLER_COOKIE, ADMIN_COOKIE, signToken, setAuthCookie, requireSeller } = require('../middleware/auth');
 const { validEmail } = require('../utils/payments');
+const rateLimit = require('../middleware/rateLimit');
+const mailer = require('../utils/mailer');
 
 const router = express.Router();
 
-// Very small in-memory rate limiter for login attempts
-const attempts = new Map();
-function tooMany(key) {
-  const now = Date.now();
-  const rec = attempts.get(key) || { count: 0, first: now };
-  if (now - rec.first > 15 * 60 * 1000) {
-    rec.count = 0;
-    rec.first = now;
+// Login protection: 5 failed tries per IP + account -> locked for 15 minutes (stored in MongoDB)
+const MAX_FAILS = 5;
+const lockMessage = (ms) => `Too many failed login attempts. For your security, login is locked for ${rateLimit.minutes(ms)} minute${rateLimit.minutes(ms) > 1 ? 's' : ''}. Please try again later.`;
+
+async function guardLogin(key, res) {
+  const wait = await rateLimit.lockedFor(key);
+  if (wait) {
+    res.status(429).json({ message: lockMessage(wait), locked: true });
+    return false;
   }
-  rec.count++;
-  attempts.set(key, rec);
-  return rec.count > 10;
+  return true;
 }
+
+async function failLogin(key, res, message) {
+  const r = await rateLimit.hit(key, MAX_FAILS);
+  if (r.locked) return res.status(429).json({ message: lockMessage(rateLimit.WINDOW_MS), locked: true });
+  const left = MAX_FAILS - r.count;
+  return res.status(401).json({ message: left <= 2 ? `${message}. ${left} attempt${left > 1 ? 's' : ''} left before a 15-minute lock.` : message });
+}
+
+const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 
 function sellerDTO(u) {
   return {
@@ -33,6 +44,7 @@ function sellerDTO(u) {
     balance: u.balance,
     status: u.status,
     flagged: u.flagged,
+    verified: !!u.verified,
     payout: u.payout,
     warnings: (u.reports || []).filter((r) => r.byAdmin && !r.resolved).map((r) => ({ reason: r.reason, date: r.createdAt })),
     createdAt: u.createdAt,
@@ -72,12 +84,15 @@ router.post('/signup', async (req, res) => {
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
-    if (tooMany('s:' + req.ip)) return res.status(429).json({ message: 'Too many attempts. Try again later.' });
-    const user = await User.findOne({ email: String(email || '').toLowerCase().trim(), role: 'seller' }).select('+password');
-    if (!user || !(await bcrypt.compare(password || '', user.password))) {
-      return res.status(401).json({ message: 'Invalid email or password' });
+    const mail = String(email || '').toLowerCase().trim().slice(0, 160);
+    const key = `login:s:${rateLimit.clientIp(req)}:${mail}`;
+    if (!(await guardLogin(key, res))) return;
+    const user = await User.findOne({ email: mail, role: 'seller' }).select('+password');
+    if (!user || !(await bcrypt.compare(String(password || ''), user.password))) {
+      return failLogin(key, res, 'Invalid email or password');
     }
     if (user.status === 'blocked') return res.status(403).json({ message: 'Your account has been blocked. Contact support.' });
+    await rateLimit.reset(key);
     user.lastLogin = new Date();
     await user.save();
     setAuthCookie(res, SELLER_COOKIE, signToken(user));
@@ -123,15 +138,57 @@ router.put('/password', requireSeller, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ---------- Forgot / reset password ----------
+const GENERIC_RESET_MSG = 'If an account exists for this email, we have sent a link to reset your password. It is valid for 1 hour.';
+
+// POST /api/auth/forgot { email }  - always answers with the same generic message
+router.post('/forgot', async (req, res) => {
+  const email = String(req.body.email || '').toLowerCase().trim().slice(0, 160);
+  if (!validEmail(email)) return res.status(400).json({ message: 'Please enter a valid email' });
+
+  const key = 'forgot:' + rateLimit.clientIp(req);
+  const wait = await rateLimit.lockedFor(key);
+  if (wait) return res.status(429).json({ message: `Too many requests. Please try again in ${rateLimit.minutes(wait)} min.` });
+  await rateLimit.hit(key, 5);
+
+  const user = await User.findOne({ email, role: 'seller', status: 'active' });
+  if (user) {
+    const token = crypto.randomBytes(32).toString('hex');
+    await User.updateOne({ _id: user._id }, { resetTokenHash: sha256(token), resetTokenExpires: new Date(Date.now() + 60 * 60 * 1000) });
+    const link = `${mailer.siteUrl(req)}/reset-password?token=${token}`;
+    await mailer.passwordReset(user, link);
+  }
+  res.json({ ok: true, message: GENERIC_RESET_MSG });
+});
+
+// POST /api/auth/reset { token, password }
+router.post('/reset', async (req, res) => {
+  const token = String(req.body.token || '');
+  const password = String(req.body.password || '');
+  if (!/^[a-f0-9]{64}$/.test(token)) return res.status(400).json({ message: 'This reset link is invalid or has expired. Please request a new one.' });
+  if (password.length < 6) return res.status(400).json({ message: 'Password must be at least 6 characters' });
+  // Atomically consume the token (single use)
+  const user = await User.findOneAndUpdate(
+    { resetTokenHash: sha256(token), resetTokenExpires: { $gt: new Date() }, role: 'seller' },
+    { $set: { password: await bcrypt.hash(password, 10) }, $unset: { resetTokenHash: 1, resetTokenExpires: 1 } },
+    { new: true }
+  );
+  if (!user) return res.status(400).json({ message: 'This reset link is invalid or has expired. Please request a new one.' });
+  res.json({ ok: true, message: 'Your password has been updated. You can now log in.' });
+});
+
 // ---------- Admin auth ----------
 router.post('/admin/login', async (req, res) => {
   try {
-    if (tooMany('a:' + req.ip)) return res.status(429).json({ message: 'Too many attempts. Try again later.' });
     const { username, password } = req.body;
-    const admin = await User.findOne({ username: String(username || '').toLowerCase().trim(), role: 'admin' }).select('+password');
-    if (!admin || !(await bcrypt.compare(password || '', admin.password))) {
-      return res.status(401).json({ message: 'Invalid credentials' });
+    const name = String(username || '').toLowerCase().trim().slice(0, 80);
+    const key = `login:a:${rateLimit.clientIp(req)}:${name}`;
+    if (!(await guardLogin(key, res))) return;
+    const admin = await User.findOne({ username: name, role: 'admin' }).select('+password');
+    if (!admin || !(await bcrypt.compare(String(password || ''), admin.password))) {
+      return failLogin(key, res, 'Invalid credentials');
     }
+    await rateLimit.reset(key);
     admin.lastLogin = new Date();
     await admin.save();
     setAuthCookie(res, ADMIN_COOKIE, signToken(admin));

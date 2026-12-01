@@ -9,7 +9,8 @@ const productSchema = new mongoose.Schema(
     images: [{ type: String }],
     category: { type: mongoose.Schema.Types.ObjectId, ref: 'Category', required: true },
     seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-    stock: { type: Number, default: 100, min: 0 },
+    // Units available. Checkout validates and decrements atomically; 0 = sold out (still visible).
+    stock: { type: Number, default: 25, min: 0 },
     sizes: [{ type: String }],
     colors: [{ type: String }],
 

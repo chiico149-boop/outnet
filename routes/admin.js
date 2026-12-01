@@ -65,6 +65,7 @@ router.get('/sellers', async (req, res) => {
       balance: s.balance,
       status: s.status,
       flagged: s.flagged,
+      verified: !!s.verified,
       products: map[String(s._id)] || 0,
       openReports: (s.reports || []).filter((r) => !r.resolved).length,
       createdAt: s.createdAt,
@@ -295,7 +296,9 @@ router.post('/orders/:id/status', async (req, res) => {
   const order = await Order.findById(req.params.id);
   if (!order) return res.status(404).json({ message: 'Order not found' });
 
+  const changed = order.status !== status;
   order.status = status;
+  if (changed) order.statusHistory.push({ status, at: new Date() });
   if (['paid', 'shipped', 'delivered'].includes(status) && !order.credited) {
     const perSeller = {};
     order.items.forEach((i) => {
@@ -315,10 +318,22 @@ router.post('/orders/:id/status', async (req, res) => {
         reviewedAt: new Date(),
       });
     }
-    for (const i of order.items) await Product.updateOne({ _id: i.product }, { $inc: { sales: i.qty, stock: -i.qty } });
+    // Stock is already reserved at checkout for new orders; only legacy orders still decrement it here
+    for (const i of order.items) {
+      await Product.updateOne({ _id: i.product }, { $inc: order.stockReserved ? { sales: i.qty } : { sales: i.qty, stock: -i.qty } });
+    }
     order.credited = true;
   }
+  // Cancelled before being paid out: give the reserved stock back (once)
+  if (status === 'cancelled' && order.stockReserved && !order.stockRestored) {
+    for (const i of order.items) await Product.updateOne({ _id: i.product }, { $inc: { stock: i.qty } });
+    order.stockRestored = true;
+  }
   await order.save();
+  if (changed) {
+    const mailer = require('../utils/mailer');
+    await mailer.orderStatus(order, mailer.siteUrl(req));
+  }
   res.json({ ok: true });
 });
 

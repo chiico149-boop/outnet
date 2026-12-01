@@ -19,6 +19,12 @@ if (!process.env.JWT_SECRET) {
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+// Basic security headers for local runs (on Vercel the same headers are set in vercel.json)
+app.use((req, res, next) => {
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin', 'X-Frame-Options': 'SAMEORIGIN', 'Permissions-Policy': 'camera=(), microphone=(), geolocation=()' });
+  if (req.secure) res.set('Strict-Transport-Security', 'max-age=63072000; includeSubDomains; preload');
+  next();
+});
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
@@ -72,9 +78,13 @@ app.use('/api', async (req, res, next) => {
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/seller', require('./routes/seller'));
 app.use('/api/wallet', require('./routes/wallet'));
+app.use('/api/admin', require('./routes/adminExtra'));
 app.use('/api/admin', require('./routes/admin'));
+app.use('/api/chat', require('./routes/chat'));
+app.use('/api', require('./routes/engage'));
 app.use('/api', require('./routes/shop'));
 app.use('/api', (req, res) => res.status(404).json({ message: 'Not found' }));
+app.use(require('./routes/seo')); // /robots.txt + /sitemap.xml
 
 // Hidden admin panel: /the-outfit-admin (file: public/the-outfit-admin.html, not linked anywhere)
 

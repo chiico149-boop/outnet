@@ -57,6 +57,10 @@
           <div class="stat"><span>Total sales</span><strong>${s.sales}</strong></div>
           <div class="stat"><span>Reviews</span><strong>${s.reviews}</strong></div>
         </div>
+        ${s.lowStock ? `<div class="alert warning">⚠ ${s.lowStock} of your active listing${s.lowStock > 1 ? 's are' : ' is'} almost out of stock (5 or fewer). Update the stock in <a href="#" id="go-listings" class="gold-text">My listings</a>.</div>` : ''}
+        <div class="card chart-card"><div class="chart-top"><div><h3>Sales — last 30 days</h3><span class="hint">Credited sales per day</span></div>
+          <div class="chart-nums"><div><span>Revenue</span><strong>${money(s.revenue30)}</strong></div><div><span>Orders</span><strong>${s.orders30}</strong></div></div></div>
+          ${salesChart(s.chart)}</div>
         <div class="flex wrap" style="gap:12px;margin-bottom:30px">
           <button class="btn btn-success" id="ov-deposit">${I.down} Deposit</button>
           <button class="btn btn-warning" id="ov-withdraw">${I.up} Withdraw</button>
@@ -64,6 +68,8 @@
         <h3>Recent orders</h3>
         ${ordersTable(s.orders.slice(0, 5))}`;
       $('#ov-add').onclick = () => listingForm();
+      bindChart();
+      if ($('#go-listings')) $('#go-listings').onclick = (e) => { e.preventDefault(); go('listings'); };
       $('#ov-choose').onclick = () => go('catalog');
       $('#ov-deposit').onclick = () => go('wallet', 'deposit');
       $('#ov-withdraw').onclick = () => go('wallet', 'withdraw');
@@ -73,12 +79,12 @@
       const items = await api('/api/seller/products');
       main.innerHTML = `
         <div class="flex between wrap"><div><h1>My listings</h1><p class="text-2">Products listed here appear on the home page and in their category.</p></div>
-          <div class="flex wrap"><button class="btn" id="ls-choose">Choose from catalog</button><button class="btn btn-gold" id="ls-add">${I.plus} Add listing</button></div></div>
+          <div class="flex wrap"><button class="btn" id="ls-bulk">Bulk upload (CSV)</button><button class="btn" id="ls-choose">Choose from catalog</button><button class="btn btn-gold" id="ls-add">${I.plus} Add listing</button></div></div>
         <div class="table-wrap mt-2"><table>
           <thead><tr><th>Product</th><th>Category</th><th>Price</th><th>Stock</th><th>Rating</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody>${items.map((p) => `<tr>
             <td><div class="td-product"><img src="${esc(p.images[0])}" alt=""><div><a href="/product?id=${p._id}" target="_blank"><strong>${esc(p.title)}</strong></a>${p.sourceProduct ? '<div class="hint">From catalog</div>' : ''}</div></div></td>
-            <td>${esc(p.category?.name || '')}</td><td>${money(p.price)}</td><td>${p.stock}</td>
+            <td>${esc(p.category?.name || '')}</td><td>${money(p.price)}</td><td style="${p.stock <= 0 ? 'color:var(--danger);font-weight:700' : p.stock <= 5 ? 'color:var(--warning);font-weight:700' : ''}">${p.stock <= 0 ? 'Sold out' : p.stock}</td>
             <td>${p.rating ? p.rating.toFixed(1) + ' ★ (' + p.numReviews + ')' : '—'}</td><td>${pill(p.status)}</td>
             <td><div class="actions"><button class="btn btn-sm" data-edit="${p._id}">Edit</button>
               <button class="btn btn-sm" data-toggle="${p._id}" data-status="${p.status}">${p.status === 'active' ? 'Hide' : 'Show'}</button>
@@ -87,6 +93,7 @@
         </table></div>`;
       $('#ls-add').onclick = () => listingForm();
       $('#ls-choose').onclick = () => go('catalog');
+      $('#ls-bulk').onclick = () => bulkModal();
       $$('[data-edit]').forEach((b) => (b.onclick = () => listingForm(items.find((p) => p._id === b.dataset.edit))));
       $$('[data-toggle]').forEach((b) => (b.onclick = async () => {
         const fd = new FormData();
@@ -280,6 +287,96 @@
         tabs.wallet(mode);
       } catch (err) { toast(err.message, 'error'); btn.disabled = false; }
     };
+  }
+
+  // ---------------- Sales chart ----------------
+  function salesChart(days) {
+    const W = 760, H = 190, padL = 6, padB = 22, top = 10;
+    const max = Math.max(1, ...days.map((d) => d.amount));
+    const bw = (W - padL) / days.length;
+    const bars = days.map((d, i) => {
+      const h = d.amount ? Math.max(3, ((H - padB - top) * d.amount) / max) : 2;
+      const x = padL + i * bw + bw * 0.16;
+      return `<rect class="bar" x="${x.toFixed(1)}" y="${(H - padB - h).toFixed(1)}" width="${(bw * 0.68).toFixed(1)}" height="${h.toFixed(1)}" rx="3" data-d="${d.date}" data-a="${d.amount}" data-o="${d.orders}"/>`;
+    }).join('');
+    const labels = days.map((d, i) => (i % 5 === 0 || i === days.length - 1 ? `<text x="${(padL + i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle">${d.date.slice(5).replace('-', '/')}</text>` : '')).join('');
+    const grid = [0.25, 0.5, 0.75, 1].map((f) => `<line x1="0" x2="${W}" y1="${(H - padB - (H - padB - top) * f).toFixed(1)}" y2="${(H - padB - (H - padB - top) * f).toFixed(1)}"/>`).join('');
+    return `<div class="sales-chart" id="sales-chart"><svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><g class="grid">${grid}</g>${bars}${labels}</svg><div class="chart-tip" id="chart-tip"></div></div>`;
+  }
+  function bindChart() {
+    const wrap = $('#sales-chart');
+    if (!wrap) return;
+    const tip = $('#chart-tip');
+    $$('.bar', wrap).forEach((b) => {
+      b.addEventListener('mousemove', (e) => {
+        const r = wrap.getBoundingClientRect();
+        tip.innerHTML = `<strong>${money(b.dataset.a)}</strong><br>${b.dataset.o} order${b.dataset.o === '1' ? '' : 's'} · ${b.dataset.d}`;
+        tip.style.left = e.clientX - r.left + 'px';
+        tip.style.top = e.clientY - r.top + 'px';
+        tip.classList.add('on');
+      });
+      b.addEventListener('mouseleave', () => tip.classList.remove('on'));
+    });
+  }
+
+  // ---------------- Bulk CSV upload ----------------
+  const CSV_HEADERS = ['title', 'price', 'compare_price', 'category', 'description', 'image_url', 'sizes', 'colors', 'stock'];
+  function parseCSV(text) {
+    const rows = [];
+    let row = [], cur = '', q = false;
+    text = text.replace(/^\uFEFF/, '');
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (q) {
+        if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c;
+      } else if (c === '"') q = true;
+      else if (c === ',' || c === ';') { row.push(cur); cur = ''; }
+      else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; if (row.some((x) => x.trim())) rows.push(row); row = []; }
+      else cur += c;
+    }
+    row.push(cur);
+    if (row.some((x) => x.trim())) rows.push(row);
+    return rows;
+  }
+  function bulkModal() {
+    modal('Bulk upload listings (CSV)', `
+      <p class="text-2">Create up to 100 listings at once. Download the template, fill it in Excel or Google Sheets, save as <strong>CSV</strong> and upload it here.</p>
+      <p class="hint">Categories: ${categories.map((c) => esc(c.slug)).join(', ')}. Separate several sizes/colors with <strong>|</strong> (e.g. S|M|L). Photos must be full web links (https://…).</p>
+      <div class="flex wrap mt-1"><button class="btn btn-sm" id="bk-tpl">⬇ Download template</button><label class="btn btn-sm btn-gold" style="cursor:pointer">Choose CSV file<input type="file" id="bk-file" accept=".csv,text/csv" hidden></label></div>
+      <div id="bk-out" class="mt-2"></div>`, { wide: true, onOpen: (m, close) => {
+        const out = m.querySelector('#bk-out');
+        let rows = [];
+        m.querySelector('#bk-tpl').onclick = () => {
+          const sample = [CSV_HEADERS.join(','), '"Silk Evening Dress",89.00,129.00,women,"Elegant silk dress for evenings",https://example.com/photo.jpg,XS|S|M|L,Black|Navy,25'].join('\n');
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([sample], { type: 'text/csv' }));
+          a.download = 'theoutfit-listings-template.csv';
+          a.click();
+        };
+        m.querySelector('#bk-file').onchange = async (e) => {
+          const f = e.target.files[0];
+          if (!f) return;
+          const data = parseCSV(await f.text());
+          if (data.length < 2) return (out.innerHTML = '<div class="alert error">The file is empty or has no data rows.</div>');
+          const head = data[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, '_'));
+          const miss = ['title', 'price', 'category', 'image_url'].filter((h) => !head.includes(h));
+          if (miss.length) return (out.innerHTML = `<div class="alert error">Missing column(s): ${miss.join(', ')}. Use the template.</div>`);
+          rows = data.slice(1, 101).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] || '').trim()])));
+          const bad = (r) => (r.title.length < 3 ? 'title too short' : !(Number(r.price) > 0) ? 'invalid price' : !/^https?:\/\//i.test(r.image_url) ? 'image link must start with http(s)' : !categories.some((c) => c.slug === r.category.toLowerCase() || c.name.toLowerCase() === r.category.toLowerCase()) ? 'unknown category' : '');
+          out.innerHTML = `<div class="table-wrap" style="max-height:280px;overflow:auto"><table><thead><tr><th>#</th><th>Title</th><th>Price</th><th>Category</th><th>Stock</th><th>Check</th></tr></thead><tbody>${rows.map((r, i) => `<tr><td>${i + 2}</td><td>${esc(r.title)}</td><td>${esc(r.price)}</td><td>${esc(r.category)}</td><td>${esc(r.stock || '0')}</td><td>${bad(r) ? '<span class="pill danger">' + bad(r) + '</span>' : '<span class="pill success">ok</span>'}</td></tr>`).join('')}</tbody></table></div>
+            <button class="btn btn-gold btn-block btn-lg mt-2" id="bk-go">Import ${rows.length} listing${rows.length === 1 ? '' : 's'}</button>`;
+          out.querySelector('#bk-go').onclick = async () => {
+            const btn = out.querySelector('#bk-go'); btn.disabled = true; btn.textContent = 'Importing…';
+            try {
+              const r = await api('/api/seller/products/bulk', { method: 'POST', body: { rows } });
+              toast(r.message, 'success'); close(); tabs.listings();
+            } catch (err) {
+              btn.disabled = false; btn.textContent = 'Try again';
+              toast(err.message, 'error');
+            }
+          };
+        };
+      } });
   }
 
   // ---------------- Choose product modal ----------------

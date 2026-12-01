@@ -21,10 +21,12 @@
   renderWho();
 
   const STATUS_PILL = { pending: 'warning', approved: 'success', rejected: 'danger', paid: 'success', shipped: 'info', delivered: 'success', cancelled: 'danger', active: 'success', hidden: 'neutral' };
-  const pill = (s) => `<span class="pill ${STATUS_PILL[s] || 'neutral'}">${esc(s)}</span>`;
-  const TX_LABEL = { deposit: 'Deposit', withdraw: 'Withdrawal', admin_credit: 'Admin deposit', admin_debit: 'Admin adjustment', sale: 'Sale' };
+  const pill = (s) => `<span class="pill ${STATUS_PILL[s] || 'neutral'}">${esc(STATUS_LABEL[s] || s)}</span>`;
+  const TX_LABEL = { deposit: 'Deposit', withdraw: 'Withdrawal', adjustment: 'Adjustment', admin_credit: 'Deposit', admin_debit: 'Adjustment', sale: 'Sale' };
+  const STATUS_LABEL = { approved: 'done', paid: 'paid' };
   const txDetails = (t) => {
     const d = t.details || {};
+    if (t.method === 'deposit') return t.type === 'adjustment' ? 'Balance adjustment' : 'Deposit done';
     if (t.method === 'card') return `${esc(d.cardBrand || 'Card')} •••• ${esc(d.cardLast4 || '')}`;
     if (t.method === 'paypal') return `PayPal · ${esc(d.paypalEmail || '')}`;
     if (t.method === 'usdt') return `USDT ${esc(d.network || '')} · <span title="${esc(d.address || d.txHash)}">${esc((d.txHash || d.address || '').slice(0, 14))}…</span>`;

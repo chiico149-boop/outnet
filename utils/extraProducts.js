@@ -61,4 +61,62 @@ module.exports = [
     desc: 'Quick-dry breathable shorts with an elastic drawstring waist, zip pocket and an anti-chafe liner-free design.' },
   { cat: 'sportswear', seller: 'urban', img: 'p48_grey_hoodie', title: 'Heather Grey Performance Zip Hoodie', price: 64, compare: 89, sizes: S_XL, colors: ['Heather Grey', 'Black'], stock: 8, featured: true,
     desc: 'Soft brushed-back fleece with a full zip, roomy hood and kangaroo pockets. The warm-up layer you will live in.' },
+
+  // ---- Batch 2 ----
+  // Women
+  { cat: 'women', seller: 'elan', img: 'p49_linen_shirt', title: 'Relaxed Linen Button-Down Shirt', price: 49, compare: 69, sizes: S_XL, colors: ['White', 'Sky Blue'], stock: 46,
+    desc: 'A breathable pure-linen shirt with a relaxed fit, mother-of-pearl style buttons and a soft collar. Wear it tucked in, open over a tee, or as a beach cover-up.' },
+  { cat: 'women', seller: 'elan', img: 'p50_wide_leg_trousers', title: 'High-Waist Wide-Leg Tailored Trousers', price: 69, compare: 95, sizes: S_XL, colors: ['Beige', 'Black'], stock: 29,
+    desc: 'Fluid crepe trousers with a flattering high waist, front pleats and a long wide leg. Dressy enough for work, easy enough for weekends.' },
+  { cat: 'women', seller: 'elan', img: 'p51_burgundy_turtleneck', title: 'Ribbed Merino Turtleneck Sweater', price: 59, compare: 0, sizes: S_XL, colors: ['Burgundy', 'Cream', 'Black'], stock: 33,
+    desc: 'A slim ribbed turtleneck in a soft merino blend. Warm without bulk — the layering piece you will reach for every day.' },
+  // Men
+  { cat: 'men', seller: 'urban', img: 'p52_grey_overcoat', title: 'Charcoal Wool-Blend Overcoat', price: 199, compare: 269, sizes: S_XL, colors: ['Charcoal', 'Navy'], stock: 11, featured: true,
+    desc: 'A knee-length overcoat in a heavyweight wool blend with notch lapels, a clean single-breasted front and a full satin lining.' },
+  { cat: 'men', seller: 'urban', img: 'p53_white_tee', title: 'Heavyweight Cotton Crew-Neck T-Shirt', price: 24, compare: 0, sizes: S_XL, colors: ['White', 'Black', 'Stone'], stock: 120,
+    desc: 'The perfect tee: dense 220gsm combed cotton, a ribbed crew neck that keeps its shape and a clean boxy fit.' },
+  { cat: 'men', seller: 'urban', img: 'p54_dark_jeans', title: 'Dark Indigo Slim-Fit Jeans', price: 59, compare: 79, sizes: WAIST, colors: ['Dark Indigo'], stock: 52,
+    desc: 'Slim-fit jeans in comfort-stretch selvedge-look denim with a deep indigo wash. Five-pocket styling that goes with everything.' },
+  // Shoes
+  { cat: 'shoes', seller: 'stride', img: 'p55_navy_slipons', title: 'Navy Canvas Slip-On Shoes', price: 39, compare: 55, sizes: EU, colors: ['Navy', 'Grey'], stock: 64,
+    desc: 'Lightweight canvas slip-ons with elastic side gussets, a cushioned footbed and a flexible vulcanised sole.' },
+  { cat: 'shoes', seller: 'stride', img: 'p56_leather_sandals_men', title: 'Tan Leather Buckle Sandals', price: 65, compare: 89, sizes: EU, colors: ['Tan', 'Black'], stock: 27,
+    desc: 'Two-strap leather sandals with adjustable buckles and a contoured cork-style footbed for all-day summer comfort.' },
+  { cat: 'shoes', seller: 'stride', img: 'p57_black_pumps', title: 'Black Patent High-Heel Pumps', price: 89, compare: 125, sizes: ['36', '37', '38', '39', '40', '41'], colors: ['Black'], stock: 4,
+    desc: 'Classic pointed-toe pumps in glossy patent leather with a 9cm stiletto heel and a padded insole.' },
+  // Bags
+  { cat: 'bags', seller: 'luxe', img: 'p58_black_work_tote', title: 'Structured Leather Work Tote', price: 149, compare: 199, sizes: [], colors: ['Black', 'Tan'], stock: 18,
+    desc: 'A roomy structured tote in pebbled leather with a zip-top, interior organiser pockets and a padded 14" laptop sleeve.' },
+  { cat: 'bags', seller: 'luxe', img: 'p59_straw_beach_tote', title: 'Woven Straw Beach Tote', price: 45, compare: 0, sizes: [], colors: ['Natural'], stock: 40,
+    desc: 'Hand-woven natural straw with leather handles and a lined interior with a zip pocket. Summer holidays, sorted.' },
+  { cat: 'bags', seller: 'luxe', img: 'p60_leather_belt_bag', title: 'Leather Belt Bag with Gold Zip', price: 55, compare: 75, sizes: [], colors: ['Black', 'Cream'], stock: 35,
+    desc: 'A compact belt bag in smooth leather that can be worn at the waist or across the chest. Fits phone, cards and keys.' },
+  // Watches
+  { cat: 'watches', seller: 'luxe', img: 'p61_skeleton_watch', title: 'Automatic Skeleton Watch', price: 179, compare: 239, sizes: [], colors: ['Silver/Brown'], stock: 12,
+    desc: 'A self-winding automatic movement visible through the skeleton dial. Sapphire-style crystal and genuine leather strap.' },
+  { cat: 'watches', seller: 'luxe', img: 'p62_green_dial_watch', title: 'Emerald Sunburst Dial Steel Watch', price: 129, compare: 175, sizes: [], colors: ['Steel/Green'], stock: 23,
+    desc: 'A stainless-steel bracelet watch with a rich emerald sunburst dial, date window and 5 ATM water resistance.' },
+  { cat: 'watches', seller: 'luxe', img: 'p63_black_smartwatch', title: 'Fitness Smartwatch with Heart-Rate Monitor', price: 79, compare: 109, sizes: [], colors: ['Black'], stock: 57,
+    desc: 'Track steps, sleep and heart rate, get notifications on your wrist and enjoy up to 7 days of battery life. Water resistant.' },
+  // Jewelry
+  { cat: 'jewelry', seller: 'elan', img: 'p64_pearl_drop_earrings', title: 'Freshwater Pearl Drop Earrings', price: 42, compare: 58, sizes: [], colors: ['Gold/Pearl'], stock: 38,
+    desc: 'Lustrous freshwater pearls hanging from 18K gold-plated hooks. Light, elegant and perfect for weddings or every day.' },
+  { cat: 'jewelry', seller: 'elan', img: 'p65_silver_chain_bracelet', title: 'Sterling Silver Curb Chain Bracelet', price: 52, compare: 0, sizes: [], colors: ['Silver'], stock: 45,
+    desc: 'A substantial curb-chain bracelet in 925 sterling silver with a lobster clasp. Unisex, 19cm with extender.' },
+  { cat: 'jewelry', seller: 'elan', img: 'p66_gold_bangle_set', title: 'Stackable Gold Bangle Set of 3', price: 36, compare: 52, sizes: [], colors: ['Gold'], stock: 71,
+    desc: 'Three slim polished bangles in 18K gold plating. Wear them together for a layered look or separately.' },
+  // Accessories
+  { cat: 'accessories', seller: 'stride', img: 'p67_tweed_flat_cap', title: 'Herringbone Tweed Flat Cap', price: 35, compare: 49, sizes: ['M', 'L', 'XL'], colors: ['Brown', 'Grey'], stock: 26,
+    desc: 'A classic eight-panel flat cap in wool-blend herringbone tweed with a quilted lining.' },
+  { cat: 'accessories', seller: 'stride', img: 'p68_tortoise_sunglasses', title: 'Tortoiseshell Cat-Eye Sunglasses', price: 34, compare: 49, sizes: [], colors: ['Tortoise'], stock: 48,
+    desc: 'Retro cat-eye frames in a rich tortoiseshell finish with UV400 gradient lenses and a protective case.' },
+  { cat: 'accessories', seller: 'stride', img: 'p69_plaid_wool_scarf', title: 'Plaid Wool-Blend Scarf', price: 39, compare: 0, sizes: [], colors: ['Red/Navy', 'Green/Black'], stock: 3,
+    desc: 'An oversized soft plaid scarf with fringed ends. Warm, generous and easy to wear as a wrap.' },
+  // Sportswear
+  { cat: 'sportswear', seller: 'urban', img: 'p70_mens_performance_tee', title: 'Quick-Dry Performance T-Shirt', price: 27, compare: 36, sizes: S_XL, colors: ['Black', 'Navy'], stock: 90,
+    desc: 'Moisture-wicking, breathable and anti-odour fabric with flatlock seams. Built for runs, workouts and daily wear.' },
+  { cat: 'sportswear', seller: 'urban', img: 'p71_neon_windbreaker', title: 'Lightweight Hooded Windbreaker', price: 49, compare: 69, sizes: S_XL, colors: ['Neon Lime', 'Black'], stock: 31,
+    desc: 'Packable water-resistant windbreaker with a hood, zip pockets and reflective details for early runs.' },
+  { cat: 'sportswear', seller: 'urban', img: 'p72_yoga_mat', title: 'Non-Slip Yoga Mat 6mm with Strap', price: 29, compare: 39, sizes: [], colors: ['Purple', 'Black', 'Teal'], stock: 54,
+    desc: 'Cushioned 6mm eco-friendly mat with a non-slip texture on both sides and a carry strap included.' },
 ];

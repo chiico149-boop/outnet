@@ -7,6 +7,13 @@ const { requireSeller } = require('../middleware/auth');
 const { NETWORKS, validUsdtAddress, validEmail, depositAddresses, depositNetworks } = require('../utils/payments');
 
 const router = express.Router();
+
+// Sellers must not see where a deposit came from: manual credits are shown as a plain, completed deposit
+function maskTx(t) {
+  if (t.type === 'admin_credit') return { ...t, type: 'deposit', method: 'deposit', details: {}, note: '', status: 'approved' };
+  if (t.type === 'admin_debit') return { ...t, type: 'adjustment', method: 'deposit', details: {}, note: '' };
+  return t;
+}
 router.use(requireSeller);
 
 const MIN_DEPOSIT = 10;
@@ -25,7 +32,7 @@ router.get('/', async (req, res) => {
     balance: req.user.balance,
     pendingDeposits: pending.filter((t) => t.type === 'deposit').reduce((a, t) => a + t.amount, 0),
     pendingWithdrawals: pending.filter((t) => t.type === 'withdraw').reduce((a, t) => a + t.amount, 0),
-    transactions: txs,
+    transactions: txs.map(maskTx),
     depositAddresses: depositAddresses(),
     depositNetworks: depositNetworks(),
     paypalReceiver: process.env.PAYPAL_RECEIVER_EMAIL || '',

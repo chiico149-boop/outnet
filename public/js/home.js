@@ -1,5 +1,7 @@
 (async () => {
   const { I, $, $$, esc, api, productCard, cacheProducts, renderLayout, reveal, avatar, stars, toast, loadCategories } = TOF;
+  // Start the catalogue requests right away (in parallel with the header) - they are CDN-cached
+  const dataP = Promise.all([api('/api/products?featured=1&limit=8'), api('/api/products?limit=80'), api('/api/sellers?limit=8')]);
   await renderLayout();
   $$('[data-i]').forEach((el) => (el.innerHTML = I[el.dataset.i] || ''));
 
@@ -17,11 +19,7 @@
     .join('');
 
   // Featured + stats
-  const [featured, all, sellers] = await Promise.all([
-    api('/api/products?featured=1&limit=8'),
-    api('/api/products?limit=60'),
-    api('/api/sellers?limit=8'),
-  ]);
+  const [featured, all, sellers] = await dataP;
   cacheProducts(featured.items);
   cacheProducts(all.items);
   $('#featured-grid').innerHTML = featured.items.map(productCard).join('') || '<p class="muted">No products yet.</p>';

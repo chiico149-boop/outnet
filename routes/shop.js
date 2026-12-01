@@ -29,6 +29,12 @@ async function publicFilter(extra = {}) {
   };
 }
 
+// Public catalogue responses are cached at the CDN for 60s (stale copy served while refreshing) -> pages load fast
+router.use(['/categories', '/products', '/sellers'], (req, res, next) => {
+  if (req.method === 'GET') res.set('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
+  next();
+});
+
 const SELLER_FIELDS = 'name shopName avatar country verified createdAt';
 
 // GET /api/images/:id  - uploaded photos stored in MongoDB
@@ -54,7 +60,7 @@ router.get('/categories', async (req, res) => {
 // GET /api/products?category=slug&q=&sort=&seller=&featured=1&min=&max=&page=&limit=
 router.get('/products', async (req, res) => {
   const { category, q, sort, seller, featured, min, max } = req.query;
-  const limit = Math.min(parseInt(req.query.limit, 10) || 24, 60);
+  const limit = Math.min(parseInt(req.query.limit, 10) || 24, 100);
   const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
 
   const extra = {};
@@ -303,10 +309,16 @@ router.post('/orders', async (req, res) => {
     }
   }
 
-  // 5. Create the order
+  // 5. Create the order (linked to the customer account when the buyer is signed in)
   let order;
+  let customerId;
+  try {
+    const cu = await require('../middleware/auth').loadUser(req, require('../middleware/auth').CUSTOMER_COOKIE);
+    if (cu && cu.role === 'customer') customerId = cu._id;
+  } catch {}
   try {
     order = await Order.create({
+      customer: customerId,
       items: orderItems,
       buyer: buyerDoc,
       subtotal,

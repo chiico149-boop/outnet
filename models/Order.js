@@ -5,6 +5,7 @@ const ORDER_STATUSES = ['pending', 'paid', 'shipped', 'delivered', 'cancelled'];
 const orderSchema = new mongoose.Schema(
   {
     orderNumber: { type: String, unique: true },
+    customer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true },
     items: [
       {
         product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product' },

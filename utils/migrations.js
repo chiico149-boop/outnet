@@ -48,56 +48,98 @@ async function migratePngToWebp() {
   return res;
 }
 
-// 2026-12: add the extra demo products, the WELCOME10 coupon and the "verified" badge on two demo sellers
+// ---- Catalog migration (runs ONCE per database, protected by a lock so parallel serverless instances
+// can never create duplicate products). Bump the version to run it again.
+const CATALOG_VERSION = 'catalog-v3';
+
+// Removes duplicate listings (same title + same seller). Keeps the oldest one.
+async function dedupeProducts() {
+  const Review = require('../models/Review');
+  const groups = await Product.aggregate([
+    { $group: { _id: { t: { $toLower: '$title' }, s: '$seller', c: '$isCatalog' }, ids: { $push: '$_id' }, n: { $sum: 1 } } },
+    { $match: { n: { $gt: 1 } } },
+  ]);
+  let removed = 0;
+  for (const g of groups) {
+    const ids = g.ids.map(String).sort(); // ObjectIds sort by creation time
+    const keep = ids[0];
+    const drop = ids.slice(1);
+    await Product.updateMany({ sourceProduct: { $in: drop } }, { sourceProduct: keep });
+    await Review.deleteMany({ product: { $in: drop } });
+    removed += (await Product.deleteMany({ _id: { $in: drop } })).deletedCount;
+  }
+  return removed;
+}
+
 async function addExtras() {
   const Meta = require('../models/Meta');
   const Coupon = require('../models/Coupon');
   const extraProducts = require('./extraProducts');
+  if (await Meta.exists({ key: CATALOG_VERSION })) return null; // already done (1 cheap query)
+
+  // Only one instance may run the migration at a time (a stale lock older than 2 minutes is taken over)
+  const lockKey = 'lock-' + CATALOG_VERSION;
+  const now = Date.now();
+  try {
+    await Meta.create({ key: lockKey, value: now });
+  } catch (err) {
+    if (err.code !== 11000) throw err;
+    const took = await Meta.findOneAndUpdate({ key: lockKey, value: { $lt: now - 120000 } }, { value: now });
+    if (!took) return null;
+  }
+
   const out = {};
+  try {
+    const removed = await dedupeProducts();
+    if (removed) out.duplicatesRemoved = removed;
 
-  // Extra products (only when the shop was seeded before and the new images are not listed yet)
-  const IMG = (f) => `/images/products/${f}.webp`;
-  const firstNew = extraProducts[0];
-  const hasAll = (await Product.countDocuments({ isCatalog: false, images: { $in: extraProducts.map((p) => IMG(p.img)) } })) >= extraProducts.length;
-  if (!hasAll && (await Category.exists({}))) {
-    const cats = await Category.find().lean();
-    const catBySlug = Object.fromEntries(cats.map((c) => [c.slug, c]));
-    const sellers = await User.find({ role: 'seller', email: { $in: ['elan', 'urban', 'luxe', 'stride'].map((k) => `${k}@theoutfit.com`) } }).lean();
-    const sellerDocs = Object.fromEntries(sellers.map((s) => [s.email.split('@')[0], s]));
-    const admin = await User.findOne({ role: 'admin' }).lean();
-    if (admin && firstNew) {
-      const n = await require('./seedData').addExtraProducts({ catBySlug, sellerDocs, admin });
-      if (n) out.extraProducts = n;
+    const IMG = (f) => `/images/products/${f}.webp`;
+    if (await Category.exists({})) {
+      const cats = await Category.find().lean();
+      const catBySlug = Object.fromEntries(cats.map((c) => [c.slug, c]));
+      const sellers = await User.find({ role: 'seller', email: { $in: ['elan', 'urban', 'luxe', 'stride'].map((k) => `${k}@theoutfit.com`) } }).lean();
+      const sellerDocs = Object.fromEntries(sellers.map((s) => [s.email.split('@')[0], s]));
+      const admin = await User.findOne({ role: 'admin' }).lean();
+      if (admin) {
+        const n = await require('./seedData').addExtraProducts({ catBySlug, sellerDocs, admin });
+        if (n) out.extraProducts = n;
+      }
     }
-  }
 
-  // Welcome coupons (once)
-  if (!(await Meta.exists({ key: 'coupons-seeded' }))) {
-    await Coupon.updateOne({ code: 'WELCOME10' }, { $setOnInsert: { code: 'WELCOME10', percent: 10, active: true } }, { upsert: true });
-    await Meta.updateOne({ key: 'coupons-seeded' }, { $set: { value: true } }, { upsert: true });
-    out.coupons = true;
+    if (!(await Meta.exists({ key: 'coupons-seeded' }))) {
+      await Coupon.updateOne({ code: 'WELCOME10' }, { $setOnInsert: { code: 'WELCOME10', percent: 10, active: true } }, { upsert: true });
+      await Meta.updateOne({ key: 'coupons-seeded' }, { $set: { value: true } }, { upsert: true });
+      out.coupons = true;
+    }
+    if (!(await Meta.exists({ key: 'verified-seeded' }))) {
+      await User.updateMany({ role: 'seller', email: { $in: ['elan@theoutfit.com', 'luxe@theoutfit.com'] } }, { verified: true });
+      await Meta.updateOne({ key: 'verified-seeded' }, { $set: { value: true } }, { upsert: true });
+      out.verified = true;
+    }
+    await Meta.updateOne({ key: CATALOG_VERSION }, { $set: { value: true } }, { upsert: true });
+  } finally {
+    await Meta.deleteOne({ key: lockKey });
   }
-
-  // Verified badge on two demo sellers (once, so the admin can later remove it)
-  if (!(await Meta.exists({ key: 'verified-seeded' }))) {
-    await User.updateMany({ role: 'seller', email: { $in: ['elan@theoutfit.com', 'luxe@theoutfit.com'] } }, { verified: true });
-    await Meta.updateOne({ key: 'verified-seeded' }, { $set: { value: true } }, { upsert: true });
-    out.verified = true;
-  }
-  return Object.keys(out).length ? out : null;
+  return Object.keys(out).length ? out : { done: true };
 }
 
 async function runMigrations() {
-  const r = await migratePngToWebp();
-  if (r) console.log('✔ Migration png→webp:', JSON.stringify(r));
+  const Meta = require('../models/Meta');
+  let r = null;
+  // PNG->WebP conversion is a one-off: remember that it is done so later cold starts skip the 4 checks
+  if (!(await Meta.exists({ key: 'png-webp-v1' }))) {
+    r = await migratePngToWebp();
+    if (r) console.log('✔ Migration png→webp:', JSON.stringify(r));
+    await Meta.updateOne({ key: 'png-webp-v1' }, { $set: { value: true } }, { upsert: true });
+  }
   let extras = null;
   try {
     extras = await addExtras();
-    if (extras) console.log('✔ Migration extras:', JSON.stringify(extras));
+    if (extras) console.log('✔ Migration catalog:', JSON.stringify(extras));
   } catch (err) {
-    console.error('Migration extras error:', err.message);
+    console.error('Migration catalog error:', err.message);
   }
   return { pngToWebp: r, extras };
 }
 
-module.exports = { runMigrations, PNG_RX };
+module.exports = { runMigrations, dedupeProducts, PNG_RX };

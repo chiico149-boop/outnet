@@ -41,6 +41,10 @@ const TOF = (() => {
   const qs = (k) => new URLSearchParams(location.search).get(k);
   const initials = (n) => String(n || '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
+  // One cheap call tells us who is signed in (no database work when there are no cookies)
+  let sessionP = null;
+  const getSession = () => sessionP || (sessionP = fetch('/api/session', { credentials: 'same-origin' }).then((r) => r.json()).catch(() => ({ customer: null, seller: null })));
+
   async function api(url, opts = {}) {
     const o = { credentials: 'same-origin', headers: {}, ...opts };
     if (o.body && !(o.body instanceof FormData)) {
@@ -251,7 +255,7 @@ const TOF = (() => {
     const header = document.createElement('div');
     const activeCat = qs('category');
     header.innerHTML = `
-      <div class="announce">Free worldwide shipping on orders over $150 · Become a seller today</div>
+      <div class="announce">Free worldwide shipping on orders over $150 · <a href="/signup" style="text-decoration:underline">Become a seller today</a></div>
       <header class="site-header">
         <div class="container header-row">
           <a href="/" class="logo" aria-label="THE OUT FIT home">THE <span>OUT</span> FIT</a>
@@ -261,7 +265,8 @@ const TOF = (() => {
           </form>
           <div class="header-actions">
             <a href="/shop" class="btn btn-sm btn-dark"><span class="btn-text">Shop all</span>${I.grid.replace('<svg', '<svg class="m-only"')}</a>
-            <a href="/login" class="btn btn-sm" id="account-btn">${I.user}<span class="btn-text">Seller login</span></a>
+            <a href="/signup" class="btn btn-sm btn-sell" id="seller-btn">${I.store.replace('<svg', '<svg class="m-only"')}<span class="btn-text">Become a seller</span></a>
+            <a href="/account" class="btn btn-sm" id="account-btn">${I.user}<span class="btn-text">Sign in</span></a>
             <a href="/wishlist" class="icon-btn" id="wish-btn" aria-label="Wishlist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20.5s-7.5-4.6-9.5-9.3C1.2 7.9 3 4.5 6.4 4.5c2 0 3.5 1.1 4.3 2.4h.6c.8-1.3 2.3-2.4 4.3-2.4 3.4 0 5.2 3.4 3.9 6.7-2 4.7-7.5 9.3-7.5 9.3z"/></svg><span class="badge-count hidden" id="wish-count">0</span></a>
             <a href="/cart" class="icon-btn" id="cart-btn" aria-label="Shopping bag">${I.bag}<span class="badge-count hidden" id="cart-count">0</span></a>
           </div>
@@ -289,6 +294,7 @@ const TOF = (() => {
             <li><a href="/dashboard">Seller dashboard</a></li>
           </ul></div>
           <div><h4>Help</h4><ul>
+            <li><a href="/account">My account</a></li>
             <li><a href="/track">Track order</a></li>
             <li><a href="/contact">Contact us</a></li>
             <li><a href="/shipping-policy">Shipping Policy</a></li>
@@ -312,13 +318,18 @@ const TOF = (() => {
       s.defer = true;
       document.body.appendChild(s);
     }
-    api('/api/auth/me')
-      .then(({ user }) => {
-        const b = $('#account-btn');
-        b.href = '/dashboard';
-        b.innerHTML = `${I.user}<span class="btn-text">${esc(user.shopName || user.name)}</span>`;
-      })
-      .catch(() => {});
+    getSession().then((s) => {
+      const b = $('#account-btn');
+      if (s.customer) {
+        b.href = '/account';
+        b.innerHTML = `${I.user}<span class="btn-text">${esc(s.customer.name.split(' ')[0])}</span>`;
+      }
+      const sb = $('#seller-btn');
+      if (s.seller) {
+        sb.href = '/dashboard';
+        sb.querySelector('.btn-text').textContent = 'Seller dashboard';
+      }
+    });
 
     const cats = await loadCategories();
     $('#cat-nav-list').insertAdjacentHTML(
@@ -359,5 +370,5 @@ const TOF = (() => {
     });
   }
 
-  return { I, $, $$, esc, money, date, dateTime, qs, initials, api, stars, avatar, productCard, toast, modal, cart, wish, heartBtn, vBadge, stockTag, cacheProducts, loadCategories, renderLayout, reveal, compressImage };
+  return { I, $, $$, esc, money, date, dateTime, qs, initials, api, stars, avatar, productCard, toast, modal, cart, wish, getSession, heartBtn, vBadge, stockTag, cacheProducts, loadCategories, renderLayout, reveal, compressImage };
 })();

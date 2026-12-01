@@ -13,6 +13,10 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="robots" content="noindex">
   <script defer src="/_vercel/insights/script.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@300;400;500;600;700&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@300;400;500;600;700&display=swap"></noscript>
   <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
@@ -27,6 +31,8 @@
     await renderLayout();
     let method = 'usdt';
     let coupon = null; // { code, percent }
+    const session = await TOF.getSession();
+    const cust = session.customer;
     let payInfo = { usdt: {}, paypalReceiver: '' };
     try { payInfo = await api('/api/pay-info'); } catch {}
 
@@ -55,6 +61,7 @@
           </div>
           <div class="card">
             <h3 class="serif" style="font-size:1.4rem">Checkout</h3>
+            ${cust ? `<p class="hint" style="margin-top:-4px">Signed in as <strong style="color:var(--text)">${esc(cust.email)}</strong> · <a href="/account" class="gold-text">my account</a></p>` : `<p class="hint" style="margin-top:-4px">Have an account? <a href="/account?next=/cart" class="gold-text">Sign in</a> for faster checkout and order history — or continue as a guest.</p>`}
             <form id="checkout-form">
               <div class="field"><label for="b-name">Full name</label><input class="input" id="b-name" required></div>
               <div class="grid-2">
@@ -83,6 +90,12 @@
           </div>
         </div>`;
       renderPay();
+      if (cust) {
+        const a = cust.address || {};
+        const set = (id, v) => { if (v && $(id)) $(id).value = v; };
+        set('#b-name', cust.name); set('#b-email', cust.email); set('#b-phone', cust.phone);
+        set('#b-address', a.line); set('#b-city', a.city); set('#b-zip', a.zip); set('#b-country', a.country);
+      }
       $('#coupon-btn').onclick = async () => {
         if (coupon) { coupon = null; return render(); }
         const code = $('#coupon-code').value.trim();
@@ -122,7 +135,7 @@
           paymentMethod: method, payment, couponCode: coupon ? coupon.code : '',
         }});
         cart.clear();
-        $('#cart-root').innerHTML = `<div class="empty"><div style="color:var(--success)">${I.check}</div><h2>Thank you for your order!</h2><p>Order <strong>${esc(r.orderNumber)}</strong> · Total ${money(r.total)}${r.discount ? ` <span class="hint">(you saved ${money(r.discount)})</span>` : ''}</p><p class="text-2">A confirmation will be sent to your email once payment is verified. Keep your order number to track it.</p><div class="flex wrap center mt-2" style="justify-content:center"><a href="/track?number=${encodeURIComponent(r.orderNumber)}" class="btn btn-gold">Track your order</a><a href="/" class="btn">Continue shopping</a></div></div>`;
+        $('#cart-root').innerHTML = `<div class="empty"><div style="color:var(--success)">${I.check}</div><h2>Thank you for your order!</h2><p>Order <strong>${esc(r.orderNumber)}</strong> · Total ${money(r.total)}${r.discount ? ` <span class="hint">(you saved ${money(r.discount)})</span>` : ''}</p><p class="text-2">A confirmation will be sent to your email once payment is verified. Keep your order number to track it.${cust ? ' You can also find it in <a href="/account" class="gold-text">your account</a>.' : ' <a href="/account?tab=signup" class="gold-text">Create an account</a> to see all your orders in one place.'}</p><div class="flex wrap center mt-2" style="justify-content:center"><a href="/track?number=${encodeURIComponent(r.orderNumber)}" class="btn btn-gold">Track your order</a><a href="/" class="btn">Continue shopping</a></div></div>`;
       } catch (err) { toast(err.message, 'error'); btn.disabled = false; btn.textContent = 'Place order'; }
     }
     render();

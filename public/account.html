@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Account — THE OUT FIT</title>
+  <meta name="description" content="Sign in or create your THE OUT FIT account to track orders and check out faster.">
+  <meta name="robots" content="noindex">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@300;400;500;600;700&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&family=Inter:wght@300;400;500;600;700&display=swap"></noscript>
+  <meta property="og:site_name" content="THE OUT FIT">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="My Account — THE OUT FIT">
+  <meta property="og:description" content="Sign in or create your THE OUT FIT account to track orders and check out faster.">
+  <meta property="og:image" content="/images/hero.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <script defer src="/_vercel/insights/script.js"></script>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <main class="container">
+    <div id="acc-root" class="mb-4"></div>
+  </main>
+  <script src="/js/common.js"></script>
+  <script>
+  (async () => {
+    const { I, $, $$, esc, money, dateTime, api, renderLayout, toast, qs } = TOF;
+    await renderLayout();
+    const root = $('#acc-root');
+    const PILL = { pending: 'warning', paid: 'success', shipped: 'info', delivered: 'success', cancelled: 'danger' };
+    const safeNext = () => { const n = qs('next') || ''; return /^\/[a-z0-9\-_/?=&.%]*$/i.test(n) && !n.startsWith('//') ? n : ''; };
+    let me = null;
+
+    async function boot() {
+      const s = await TOF.getSession();
+      me = s.customer;
+      me ? dashboard() : guest(qs('tab') === 'signup' ? 'signup' : 'login');
+    }
+
+    // ---------------- Not signed in ----------------
+    function guest(tab) {
+      root.innerHTML = `
+        <section class="page-hero" style="background:none;padding-bottom:10px"><h1>My account</h1>
+          <p class="text-2">Sign in to follow your orders, save your delivery details and check out faster.</p></section>
+        <div class="track-wrap" style="max-width:520px">
+          <div class="card">
+            <div class="tabs" style="margin-top:-6px"><button class="tab ${tab === 'login' ? 'active' : ''}" data-t="login">Sign in</button><button class="tab ${tab === 'signup' ? 'active' : ''}" data-t="signup">Create account</button></div>
+            <div id="g-msg"></div>
+            ${tab === 'login' ? `
+            <form id="login-form">
+              <div class="field"><label for="l-email">Email</label><input class="input" type="email" id="l-email" required autocomplete="email"></div>
+              <div class="field"><label for="l-pass">Password</label><input class="input" type="password" id="l-pass" required autocomplete="current-password"></div>
+              <div style="text-align:right;margin:-6px 0 14px"><a href="/forgot-password" class="hint gold-text">Forgot password?</a></div>
+              <button class="btn btn-gold btn-block btn-lg" id="l-btn">Sign in</button>
+            </form>` : `
+            <form id="signup-form">
+              <div class="field"><label for="s-name">Full name</label><input class="input" id="s-name" required maxlength="80" autocomplete="name"></div>
+              <div class="field"><label for="s-email">Email</label><input class="input" type="email" id="s-email" required autocomplete="email"></div>
+              <div class="field"><label for="s-pass">Password</label><input class="input" type="password" id="s-pass" required minlength="6" autocomplete="new-password"><span class="hint">At least 6 characters</span></div>
+              <button class="btn btn-gold btn-block btn-lg" id="s-btn">Create my account</button>
+            </form>`}
+          </div>
+          <div class="card mt-2" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+            <div><strong>Do you sell on THE OUT FIT?</strong><div class="hint">Seller accounts are separate from shopping accounts.</div></div>
+            <div class="flex"><a class="btn btn-sm" href="/login">Seller login</a><a class="btn btn-sm btn-gold" href="/signup">Become a seller</a></div>
+          </div>
+          <p class="hint center mt-2">No account needed to buy — you can also <a href="/shop" class="gold-text">check out as a guest</a> and <a href="/track" class="gold-text">track your order</a> with your order number.</p>
+        </div>`;
+      $$('[data-t]').forEach((b) => (b.onclick = () => guest(b.dataset.t)));
+      const fail = (err) => {
+        $('#g-msg').innerHTML = `<div class="alert error">${esc(err.message)}${err.seller ? ' <a class="gold-text" href="/login">Go to Seller login →</a>' : ''}</div>`;
+      };
+      const done = (user) => { me = user; const n = safeNext(); if (n) location.href = n; else location.reload(); };
+      if (tab === 'login') {
+        $('#login-form').onsubmit = async (e) => {
+          e.preventDefault();
+          const b = $('#l-btn'); b.disabled = true;
+          try { done((await api('/api/customer/login', { method: 'POST', body: { email: $('#l-email').value, password: $('#l-pass').value } })).user); }
+          catch (err) { fail(err); b.disabled = false; }
+        };
+      } else {
+        $('#signup-form').onsubmit = async (e) => {
+          e.preventDefault();
+          const b = $('#s-btn'); b.disabled = true;
+          try { done((await api('/api/customer/signup', { method: 'POST', body: { name: $('#s-name').value, email: $('#s-email').value, password: $('#s-pass').value } })).user); }
+          catch (err) { fail(err); b.disabled = false; }
+        };
+      }
+    }
+
+    // ---------------- Signed in ----------------
+    function dashboard(tab = 'orders') {
+      root.innerHTML = `
+        <section class="page-hero" style="background:none;padding-bottom:10px"><div class="flex between wrap"><div><h1>Hello, ${esc(me.name.split(' ')[0])} 👋</h1><p class="text-2 mb-0">${esc(me.email)}</p></div>
+          <div class="flex wrap"><a class="btn btn-gold" href="/shop">Continue shopping</a><button class="btn" id="logout">Log out</button></div></div></section>
+        <div class="tabs"><button class="tab ${tab === 'orders' ? 'active' : ''}" data-tab="orders">My orders</button><button class="tab ${tab === 'profile' ? 'active' : ''}" data-tab="profile">Profile &amp; address</button><button class="tab ${tab === 'security' ? 'active' : ''}" data-tab="security">Password</button></div>
+        <div id="tab-body" class="mt-2"></div>`;
+      $('#logout').onclick = async () => { await api('/api/customer/logout', { method: 'POST' }); location.href = '/'; };
+      $$('[data-tab]').forEach((b) => (b.onclick = () => dashboard(b.dataset.tab)));
+      ({ orders, profile, security })[tab]();
+    }
+
+    async function orders() {
+      const body = $('#tab-body');
+      body.innerHTML = '<div class="card skeleton" style="height:140px"></div>';
+      let list = [];
+      try { list = await api('/api/customer/orders'); } catch (e) { return (body.innerHTML = `<div class="alert error">${esc(e.message)}</div>`); }
+      body.innerHTML = (list.length ? list.map((o) => `
+        <div class="card mb-2">
+          <div class="flex between wrap"><div><strong style="font-size:1.05rem">${esc(o.orderNumber)}</strong><div class="hint">${dateTime(o.createdAt)} · ${esc(String(o.paymentMethod).toUpperCase())}</div></div>
+            <div class="flex"><span class="pill ${PILL[o.status] || 'neutral'}">${esc(o.status)}</span><strong>${money(o.total)}</strong></div></div>
+          <div style="display:flex;gap:10px;margin:14px 0;flex-wrap:wrap">${o.items.map((i) => `<a href="/product?id=${i.product}" title="${esc(i.title)}"><img src="${esc(i.image)}" alt="" style="width:62px;height:62px;border-radius:10px;object-fit:cover"></a>`).join('')}</div>
+          <div class="hint">${o.items.map((i) => esc(i.title) + ' ×' + i.qty).join(' · ')}</div>
+          <a class="btn btn-sm mt-2" href="/track?number=${encodeURIComponent(o.orderNumber)}&email=${encodeURIComponent(o.email || me.email)}">Track this order</a>
+        </div>`).join('') : `<div class="wish-empty"><div style="font-size:3rem">🛍️</div><h2>No orders yet</h2><p>When you order while signed in, it will appear here.</p><a class="btn btn-gold mt-2" href="/shop">Start shopping</a></div>`) + `
+        <form class="card mt-3" id="claim-form"><h3 style="margin-top:0">Ordered before as a guest?</h3><p class="hint">Add that order to your account with its number and the email used at checkout.</p>
+          <div class="grid-2"><div class="field"><label>Order number</label><input class="input" id="c-num" required placeholder="TOF-…"></div><div class="field"><label>Email used</label><input class="input" type="email" id="c-email" required value="${esc(me.email)}"></div></div>
+          <button class="btn">Add to my account</button></form>`;
+      $('#claim-form').onsubmit = async (e) => {
+        e.preventDefault();
+        try { await api('/api/customer/orders/claim', { method: 'POST', body: { number: $('#c-num').value, email: $('#c-email').value } }); toast('Order added to your account', 'success'); orders(); }
+        catch (err) { toast(err.message, 'error'); }
+      };
+    }
+
+    function profile() {
+      const a = me.address || {};
+      $('#tab-body').innerHTML = `<form class="card" id="p-form" style="max-width:640px">
+        <h3 style="margin-top:0">Your details</h3>
+        <div class="grid-2"><div class="field"><label>Full name</label><input class="input" id="p-name" required value="${esc(me.name)}"></div><div class="field"><label>Phone</label><input class="input" id="p-phone" value="${esc(me.phone || '')}"></div></div>
+        <h3>Default delivery address</h3><p class="hint">We pre-fill this at checkout.</p>
+        <div class="field"><label>Address</label><input class="input" id="p-line" value="${esc(a.line || '')}"></div>
+        <div class="grid-3"><div class="field"><label>City</label><input class="input" id="p-city" value="${esc(a.city || '')}"></div><div class="field"><label>ZIP</label><input class="input" id="p-zip" value="${esc(a.zip || '')}"></div><div class="field"><label>Country</label><input class="input" id="p-country" value="${esc(a.country || '')}"></div></div>
+        <button class="btn btn-gold">Save changes</button></form>`;
+      $('#p-form').onsubmit = async (e) => {
+        e.preventDefault();
+        try {
+          me = (await api('/api/customer/profile', { method: 'PUT', body: { name: $('#p-name').value, phone: $('#p-phone').value, address: { line: $('#p-line').value, city: $('#p-city').value, zip: $('#p-zip').value, country: $('#p-country').value } } })).user;
+          toast('Saved', 'success');
+        } catch (err) { toast(err.message, 'error'); }
+      };
+    }
+
+    function security() {
+      $('#tab-body').innerHTML = `<form class="card" id="w-form" style="max-width:480px"><h3 style="margin-top:0">Change password</h3>
+        <div class="field"><label>Current password</label><input class="input" type="password" id="w-cur" required autocomplete="current-password"></div>
+        <div class="field"><label>New password</label><input class="input" type="password" id="w-new" required minlength="6" autocomplete="new-password"></div>
+        <button class="btn btn-gold">Update password</button></form>`;
+      $('#w-form').onsubmit = async (e) => {
+        e.preventDefault();
+        try { await api('/api/customer/password', { method: 'PUT', body: { current: $('#w-cur').value, next: $('#w-new').value } }); toast('Password updated', 'success'); e.target.reset(); }
+        catch (err) { toast(err.message, 'error'); }
+      };
+    }
+
+    boot();
+  })();
+  </script>
+</body>
+</html>

@@ -167,7 +167,7 @@ function passwordReset(user, link) {
     subject: 'Reset your THE OUT FIT password',
     html: layout(
       'Reset your password',
-      p(`Hi ${esc(user.name)}, we received a request to reset the password of your seller account.`) +
+      p(`Hi ${esc(user.name)}, we received a request to reset the password of your account.`) +
         button(link, 'Choose a new password') +
         p('This link expires in 1 hour and can only be used once. If you did not request it, you can safely ignore this email.')
     ),

@@ -151,7 +151,7 @@ router.post('/forgot', async (req, res) => {
   if (wait) return res.status(429).json({ message: `Too many requests. Please try again in ${rateLimit.minutes(wait)} min.` });
   await rateLimit.hit(key, 5);
 
-  const user = await User.findOne({ email, role: { $in: ['seller', 'customer'] }, status: 'active' });
+  const user = await User.findOne({ email, role: 'seller', status: 'active' });
   if (user) {
     const token = crypto.randomBytes(32).toString('hex');
     await User.updateOne({ _id: user._id }, { resetTokenHash: sha256(token), resetTokenExpires: new Date(Date.now() + 60 * 60 * 1000) });
@@ -169,7 +169,7 @@ router.post('/reset', async (req, res) => {
   if (password.length < 6) return res.status(400).json({ message: 'Password must be at least 6 characters' });
   // Atomically consume the token (single use)
   const user = await User.findOneAndUpdate(
-    { resetTokenHash: sha256(token), resetTokenExpires: { $gt: new Date() }, role: { $in: ['seller', 'customer'] } },
+    { resetTokenHash: sha256(token), resetTokenExpires: { $gt: new Date() }, role: 'seller' },
     { $set: { password: await bcrypt.hash(password, 10) }, $unset: { resetTokenHash: 1, resetTokenExpires: 1 } },
     { new: true }
   );

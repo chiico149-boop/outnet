@@ -24,21 +24,6 @@ router.get('/summary', async (req, res) => {
   res.json({ unreadChats: chats[0]?.n || 0, unreadMessages: messages });
 });
 
-// ---------------- Customers (buyer accounts) ----------------
-router.get('/customers', async (req, res) => {
-  const Order = require('../models/Order');
-  const customers = await User.find({ role: 'customer' }).sort({ createdAt: -1 }).limit(500).lean();
-  const counts = await Order.aggregate([{ $match: { customer: { $in: customers.map((c) => c._id) } } }, { $group: { _id: '$customer', n: { $sum: 1 }, spent: { $sum: '$total' } } }]);
-  const map = Object.fromEntries(counts.map((c) => [String(c._id), c]));
-  res.json(customers.map((c) => ({ _id: c._id, name: c.name, email: c.email, phone: c.phone, status: c.status, createdAt: c.createdAt, lastLogin: c.lastLogin, orders: map[String(c._id)]?.n || 0, spent: map[String(c._id)]?.spent || 0 })));
-});
-
-router.post('/customers/:id/block', async (req, res) => {
-  if (!isId(req.params.id)) return res.status(404).json({ message: 'Not found' });
-  await User.updateOne({ _id: req.params.id, role: 'customer' }, { status: req.body.blocked === false ? 'active' : 'blocked' });
-  res.json({ ok: true });
-});
-
 // ---------------- Coupons ----------------
 router.get('/coupons', async (req, res) => res.json(await Coupon.find().sort({ createdAt: -1 }).lean()));
 

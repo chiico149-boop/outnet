@@ -620,11 +620,6 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.02); }
 @media (max-width: 900px) { .chat-admin { grid-template-columns: 1fr; } .chat-list { max-height: 220px; } }
 .nav-badge { margin-left: auto; background: #ef4444; color: #fff; border-radius: 999px; font-size: .68rem; padding: 1px 7px; font-weight: 700; }
 
-/* Header: seller link */
-.btn-sell { border-color: hsla(38, 62%, 62%, .5); color: var(--gold); }
-.btn-sell:hover { background: var(--gold-soft); }
-@media (max-width: 760px) { .btn-sell .btn-text { display: none; } .btn-sell .m-only { display: inline-block; } }
-
 .tabs { scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 

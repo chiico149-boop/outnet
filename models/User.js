@@ -17,14 +17,7 @@ const userSchema = new mongoose.Schema(
     username: { type: String, trim: true, lowercase: true, sparse: true, unique: true },
     email: { type: String, required: true, unique: true, trim: true, lowercase: true },
     password: { type: String, required: true, select: false },
-    role: { type: String, enum: ['seller', 'admin', 'customer'], default: 'seller' },
-    // Default delivery address (customer accounts)
-    address: {
-      line: { type: String, default: '' },
-      city: { type: String, default: '' },
-      zip: { type: String, default: '' },
-      country: { type: String, default: '' },
-    },
+    role: { type: String, enum: ['seller', 'admin'], default: 'seller' },
 
     shopName: { type: String, trim: true, maxlength: 80 },
     bio: { type: String, maxlength: 500, default: '' },

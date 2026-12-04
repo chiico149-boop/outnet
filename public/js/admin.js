@@ -356,15 +356,6 @@
   setInterval(() => { if (!$('#panel-view').classList.contains('hidden')) refreshBadges(); }, 15000);
 
   Object.assign(tabs, {
-    async customers() {
-      const list = await api('/api/admin/customers');
-      main.innerHTML = `<h1>Customers</h1><p class="text-2">Shopping accounts (buyers). Seller accounts are under Sellers.</p>
-        <div class="table-wrap mt-2"><table><thead><tr><th>Customer</th><th>Orders</th><th>Spent</th><th>Status</th><th>Joined</th><th></th></tr></thead><tbody>
-        ${list.map((c) => `<tr><td><strong>${esc(c.name)}</strong><div class="hint">${esc(c.email)}${c.phone ? ' · ' + esc(c.phone) : ''}</div></td><td>${c.orders}</td><td>${money(c.spent)}</td><td>${pill(c.status)}</td><td>${date(c.createdAt)}</td>
-          <td><button class="btn btn-sm ${c.status === 'blocked' ? 'btn-success' : 'btn-danger'}" data-cb="${c._id}" data-bl="${c.status === 'blocked' ? '' : '1'}">${c.status === 'blocked' ? 'Unblock' : 'Block'}</button></td></tr>`).join('') || '<tr><td colspan="6" class="center muted" style="padding:30px">No customer accounts yet</td></tr>'}</tbody></table></div>`;
-      $$('[data-cb]', main).forEach((b) => (b.onclick = async () => { await api(`/api/admin/customers/${b.dataset.cb}/block`, { method: 'POST', body: { blocked: !!b.dataset.bl } }); tabs.customers(); }));
-    },
-
     async chat() {
       let activeId = null;
       let shown = 0;

@@ -309,16 +309,10 @@ router.post('/orders', async (req, res) => {
     }
   }
 
-  // 5. Create the order (linked to the customer account when the buyer is signed in)
+  // 5. Create the order
   let order;
-  let customerId;
-  try {
-    const cu = await require('../middleware/auth').loadUser(req, require('../middleware/auth').CUSTOMER_COOKIE);
-    if (cu && cu.role === 'customer') customerId = cu._id;
-  } catch {}
   try {
     order = await Order.create({
-      customer: customerId,
       items: orderItems,
       buyer: buyerDoc,
       subtotal,

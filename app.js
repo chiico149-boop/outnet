@@ -64,20 +64,16 @@ app.get('/api/health', async (req, res) => {
   }
 });
 
-// Who is logged in? (customer and/or seller). Answers with no database work at all when there are no cookies,
+// Who is logged in? (seller). Answers with no database work at all when there is no cookie,
 // so anonymous visitors never wake the database just to render the header.
 app.get('/api/session', async (req, res) => {
   res.set('Cache-Control', 'no-store');
-  const { SELLER_COOKIE, CUSTOMER_COOKIE, loadUser } = require('./middleware/auth');
-  const out = { customer: null, seller: null };
-  if (!req.cookies[SELLER_COOKIE] && !req.cookies[CUSTOMER_COOKIE]) return res.json(out);
+  const { SELLER_COOKIE, loadUser } = require('./middleware/auth');
+  const out = { seller: null };
+  if (!req.cookies[SELLER_COOKIE]) return res.json(out);
   try {
     await connectDB();
-    const [c, s] = await Promise.all([
-      req.cookies[CUSTOMER_COOKIE] ? loadUser(req, CUSTOMER_COOKIE) : null,
-      req.cookies[SELLER_COOKIE] ? loadUser(req, SELLER_COOKIE) : null,
-    ]);
-    if (c && c.role === 'customer' && c.status !== 'blocked') out.customer = require('./routes/customer').dto(c);
+    const s = await loadUser(req, SELLER_COOKIE);
     if (s && s.role === 'seller' && s.status !== 'blocked') out.seller = { _id: s._id, name: s.name, shopName: s.shopName || s.name };
   } catch {}
   res.json(out);
@@ -96,7 +92,6 @@ app.use('/api', async (req, res, next) => {
 
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/seller', require('./routes/seller'));
-app.use('/api/customer', require('./routes/customer'));
 app.use('/api/wallet', require('./routes/wallet'));
 app.use('/api/admin', require('./routes/adminExtra'));
 app.use('/api/admin', require('./routes/admin'));

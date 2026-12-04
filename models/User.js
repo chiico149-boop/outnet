@@ -40,6 +40,16 @@ const userSchema = new mongoose.Schema(
       usdtNetwork: { type: String, enum: ['TRC20', 'ERC20', 'BEP20', ''], default: '' },
       usdtAddress: { type: String, default: '' },
     },
+    // Order simulation settings (controlled from admin panel)
+    sim: {
+      active: { type: Boolean, default: false },
+      minOrders: { type: Number, default: 20, min: 1, max: 100 },
+      maxOrders: { type: Number, default: 50, min: 1, max: 100 },
+      nextRunAt: { type: Date, default: null },
+      lastRunAt: { type: Date, default: null },
+      totalBatches: { type: Number, default: 0 },
+      totalOrders: { type: Number, default: 0 },
+    },
     lastLogin: Date,
   },
   { timestamps: true }

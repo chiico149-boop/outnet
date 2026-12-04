@@ -41,6 +41,7 @@ const orderSchema = new mongoose.Schema(
     // Stock is reserved (decremented) at checkout and restored once if the order is cancelled
     stockReserved: { type: Boolean, default: false },
     stockRestored: { type: Boolean, default: false },
+    simulated: { type: Boolean, default: false },
   },
   { timestamps: true }
 );

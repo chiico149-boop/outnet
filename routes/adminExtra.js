@@ -104,6 +104,73 @@ router.post('/sellers/:id/reset-password', async (req, res) => {
   res.json({ ok: true, email: u.email, tempPassword: temp });
 });
 
+// ---------------- Order Simulation (20-50 orders per 24h) ----------------
+const { DAY_MS, generateOrderBatch, processDueSimulations } = require('../utils/simulator');
+
+router.get('/sim', async (req, res) => {
+  await processDueSimulations();
+  const sellers = await User.find({ role: 'seller' }).sort({ createdAt: -1 }).select('name shopName email status sim').lean();
+  res.json(sellers);
+});
+
+router.post('/sellers/:id/sim/start', async (req, res) => {
+  if (!isId(req.params.id)) return res.status(404).json({ message: 'Seller not found' });
+  const min = Math.max(1, Math.min(100, parseInt(req.body.minOrders, 10) || 20));
+  const max = Math.max(min, Math.min(100, parseInt(req.body.maxOrders, 10) || 50));
+  const now = new Date();
+  const next = new Date(now.getTime() + DAY_MS);
+
+  const seller = await User.findOneAndUpdate(
+    { _id: req.params.id, role: 'seller' },
+    {
+      $set: {
+        'sim.active': true,
+        'sim.minOrders': min,
+        'sim.maxOrders': max,
+        'sim.lastRunAt': now,
+        'sim.nextRunAt': next,
+      },
+      $inc: { 'sim.totalBatches': 1 },
+    },
+    { new: true }
+  );
+  if (!seller) return res.status(404).json({ message: 'Seller not found' });
+
+  const generated = await generateOrderBatch(seller._id, min, max);
+  const updated = await User.findByIdAndUpdate(seller._id, { $inc: { 'sim.totalOrders': generated } }, { new: true }).select('sim').lean();
+  res.json({ ok: true, generated, sim: updated.sim, message: `Simulation started — ${generated} orders sent immediately, next batch in 24h.` });
+});
+
+router.post('/sellers/:id/sim/stop', async (req, res) => {
+  if (!isId(req.params.id)) return res.status(404).json({ message: 'Seller not found' });
+  const seller = await User.findOneAndUpdate(
+    { _id: req.params.id, role: 'seller' },
+    { $set: { 'sim.active': false } },
+    { new: true }
+  ).select('sim').lean();
+  if (!seller) return res.status(404).json({ message: 'Seller not found' });
+  res.json({ ok: true, sim: seller.sim, message: 'Order simulation stopped.' });
+});
+
+router.post('/sellers/:id/sim/run-now', async (req, res) => {
+  if (!isId(req.params.id)) return res.status(404).json({ message: 'Seller not found' });
+  const s = await User.findOne({ _id: req.params.id, role: 'seller' }).select('sim').lean();
+  if (!s) return res.status(404).json({ message: 'Seller not found' });
+  const min = Math.max(1, Math.min(100, parseInt(req.body.minOrders, 10) || s.sim?.minOrders || 20));
+  const max = Math.max(min, Math.min(100, parseInt(req.body.maxOrders, 10) || s.sim?.maxOrders || 50));
+  const now = new Date();
+  const generated = await generateOrderBatch(req.params.id, min, max);
+  const updated = await User.findByIdAndUpdate(
+    req.params.id,
+    {
+      $set: { 'sim.lastRunAt': now, ...(s.sim?.active ? { 'sim.nextRunAt': new Date(now.getTime() + DAY_MS) } : {}) },
+      $inc: { 'sim.totalBatches': 1, 'sim.totalOrders': generated },
+    },
+    { new: true }
+  ).select('sim').lean();
+  res.json({ ok: true, generated, sim: updated.sim, message: `${generated} new orders sent to seller.` });
+});
+
 // ---------------- Live chat ----------------
 router.get('/chats', async (req, res) => {
   const threads = await ChatThread.find().sort({ lastMessageAt: -1 }).limit(200).lean();

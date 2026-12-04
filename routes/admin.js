@@ -9,6 +9,7 @@ const Order = require('../models/Order');
 const upload = require('../middleware/upload');
 const { saveImages } = require('../utils/images');
 const { requireAdmin } = require('../middleware/auth');
+const { processDueSimulations } = require('../utils/simulator');
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -45,6 +46,7 @@ router.get('/stats', async (req, res) => {
 
 // ---------------- Sellers ----------------
 router.get('/sellers', async (req, res) => {
+  await processDueSimulations();
   const filter = { role: 'seller' };
   if (req.query.status) filter.status = req.query.status;
   if (req.query.q) {
@@ -66,6 +68,7 @@ router.get('/sellers', async (req, res) => {
       status: s.status,
       flagged: s.flagged,
       verified: !!s.verified,
+      sim: s.sim || { active: false, minOrders: 20, maxOrders: 50 },
       products: map[String(s._id)] || 0,
       openReports: (s.reports || []).filter((r) => !r.resolved).length,
       createdAt: s.createdAt,

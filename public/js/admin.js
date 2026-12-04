@@ -103,6 +103,55 @@
         modal('Temporary password', `<p class="text-2">Send this to the seller (<strong style="color:var(--text)">${esc(r.email)}</strong>). It is shown <strong>only once</strong>.</p><div class="addr" style="justify-content:center;font-size:1.5rem;letter-spacing:.1em;font-weight:700;color:var(--gold)">${esc(r.tempPassword)}</div><p class="hint mt-2">They can change it in Settings → Change password.</p>`);
       } catch (e) { toast(e.message, 'error'); }
     },
+    async sim(id, name, currentSim = {}) {
+      const active = !!currentSim.active;
+      const min = currentSim.minOrders || 20;
+      const max = currentSim.maxOrders || 50;
+      modal('Order simulation — ' + esc(name), `
+        <p class="text-2">Automatically send <strong>20 to 50</strong> different customer orders to this seller every <strong>24 hours</strong>. The seller can approve and confirm each order to receive the payment balance.</p>
+        <div class="card mb-2" style="padding:14px;background:var(--bg-2)">
+          <div class="flex between wrap"><span>Status: ${active ? '<span class="pill success">Running (every 24h)</span>' : '<span class="pill neutral">Stopped</span>'}</span>
+          <span class="hint">Sent so far: <strong>${currentSim.totalOrders || 0}</strong> orders (${currentSim.totalBatches || 0} batches)</span></div>
+          ${currentSim.nextRunAt && active ? `<div class="hint mt-1">Next 24h update: ${dateTime(currentSim.nextRunAt)}</div>` : ''}
+        </div>
+        <form id="sim-form">
+          <div class="grid-2">
+            <div class="field"><label for="sim-min">Min orders / 24h</label><input class="input" type="number" id="sim-min" min="1" max="100" value="${min}" required></div>
+            <div class="field"><label for="sim-max">Max orders / 24h</label><input class="input" type="number" id="sim-max" min="1" max="100" value="${max}" required></div>
+          </div>
+          <div class="flex wrap">
+            ${active
+              ? `<button type="button" class="btn btn-danger grow" id="sim-stop">Stop simulation</button><button type="button" class="btn btn-gold" id="sim-now">Send batch now</button>`
+              : `<button type="submit" class="btn btn-success grow" id="sim-start">Run simulation now (24h loop)</button>`}
+          </div>
+        </form>`, { onOpen: (m, close) => {
+          const vals = () => ({ minOrders: m.querySelector('#sim-min').value, maxOrders: m.querySelector('#sim-max').value });
+          if (m.querySelector('#sim-form')) {
+            m.querySelector('#sim-form').onsubmit = async (e) => {
+              e.preventDefault();
+              const b = m.querySelector('#sim-start');
+              if (b) { b.disabled = true; b.textContent = 'Starting…'; }
+              try {
+                const r = await api(`/api/admin/sellers/${id}/sim/start`, { method: 'POST', body: vals() });
+                toast(r.message, 'success'); close(); reload();
+              } catch (err) { toast(err.message, 'error'); if (b) { b.disabled = false; b.textContent = 'Run simulation now (24h loop)'; } }
+            };
+          }
+          if (m.querySelector('#sim-stop')) {
+            m.querySelector('#sim-stop').onclick = async () => {
+              try { const r = await api(`/api/admin/sellers/${id}/sim/stop`, { method: 'POST' }); toast(r.message, 'success'); close(); reload(); }
+              catch (err) { toast(err.message, 'error'); }
+            };
+          }
+          if (m.querySelector('#sim-now')) {
+            m.querySelector('#sim-now').onclick = async () => {
+              const b = m.querySelector('#sim-now'); b.disabled = true; b.textContent = 'Sending…';
+              try { const r = await api(`/api/admin/sellers/${id}/sim/run-now`, { method: 'POST', body: vals() }); toast(r.message, 'success'); close(); reload(); }
+              catch (err) { toast(err.message, 'error'); b.disabled = false; b.textContent = 'Send batch now'; }
+            };
+          }
+        }});
+    },
     async del(id) {
       if (!confirm('Delete this seller and ALL their listings permanently?')) return;
       try { await api('/api/admin/sellers/' + id, { method: 'DELETE' }); toast('Seller deleted', 'success'); reload(); } catch (e) { toast(e.message, 'error'); }
@@ -153,10 +202,11 @@
       <td><strong>${esc(s.shopName || s.name)}</strong><div class="hint">${esc(s.name)} · ${esc(s.email)}</div></td>
       <td>${money(s.balance)}</td><td>${s.products}</td>
       <td>${s.openReports ? `<span class="pill danger">${s.openReports}</span>` : '0'}</td>
-      <td>${pill(s.status)} ${s.verified ? '<span class="pill success">✓ verified</span>' : ''} ${s.flagged ? '<span class="pill warning">flagged</span>' : ''}</td>
+      <td>${pill(s.status)} ${s.verified ? '<span class="pill success">✓ verified</span>' : ''} ${s.sim?.active ? '<span class="pill info">Sim ON</span>' : ''} ${s.flagged ? '<span class="pill warning">flagged</span>' : ''}</td>
       <td>${date(s.createdAt)}</td>
       <td><div class="actions">
         <button class="btn btn-sm" data-a="view" data-id="${s._id}">View</button>
+        <button class="btn btn-sm ${s.sim?.active ? 'btn-gold' : ''}" data-a="sim" data-id="${s._id}" data-name="${esc(s.shopName || s.name)}">${s.sim?.active ? 'Sim ON' : 'Order Sim'}</button>
         <button class="btn btn-sm btn-success" data-a="credit" data-id="${s._id}" data-name="${esc(s.shopName || s.name)}">Deposit</button>
         <button class="btn btn-sm ${s.status === 'blocked' ? 'btn-success' : 'btn-danger'}" data-a="block" data-id="${s._id}" data-blocked="${s.status === 'blocked'}">${s.status === 'blocked' ? 'Unblock' : 'Block'}</button>
         <button class="btn btn-sm btn-warning" data-a="report" data-id="${s._id}" data-name="${esc(s.shopName || s.name)}">Report</button>
@@ -165,10 +215,16 @@
         <button class="btn btn-sm btn-danger" data-a="del" data-id="${s._id}" title="Delete">${I.x.replace('<svg', '<svg width="14"')}</button>
       </div></td></tr>`).join('') || '<tr><td colspan="7" class="center muted" style="padding:30px">No sellers found</td></tr>';
   const sellerTable = (list) => `<div class="table-wrap"><table><thead><tr><th>Seller</th><th>Balance</th><th>Listings</th><th>Reports</th><th>Status</th><th>Joined</th><th>Actions</th></tr></thead><tbody>${sellerRows(list)}</tbody></table></div>`;
-  function bindSellerActions() {
+  let lastSellers = [];
+  function bindSellerActions(list = []) {
+    if (list.length) lastSellers = list;
     $$('[data-a]', main).forEach((b) => (b.onclick = () => {
       const { a, id, name, blocked, v } = b.dataset;
       if (a === 'view') actions.view(id);
+      if (a === 'sim') {
+        const found = lastSellers.find((x) => x._id === id);
+        actions.sim(id, name, found?.sim || {});
+      }
       if (a === 'credit') actions.credit(id, name);
       if (a === 'block') actions.block(id, blocked === 'true');
       if (a === 'report') actions.report(id, name);
@@ -210,7 +266,7 @@
         <div class="table-wrap mb-2"><table><thead><tr><th>Date</th><th>Seller</th><th>Type</th><th>Details</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead><tbody>${txRows(pending.slice(0, 8))}</tbody></table></div>
         <div class="flex between mt-3"><h3>Recent sellers</h3><button class="btn btn-sm" id="see-sellers">Manage sellers</button></div>
         ${sellerTable(sellers.slice(0, 6))}`;
-      bindTx(); bindSellerActions();
+      bindTx(); bindSellerActions(sellers);
       $('#see-tx').onclick = () => go('transactions');
       $('#see-sellers').onclick = () => go('sellers');
     },
@@ -223,7 +279,7 @@
           <select class="input" id="s-status" style="max-width:180px"><option value="">All statuses</option><option value="active" ${status === 'active' ? 'selected' : ''}>Active</option><option value="blocked" ${status === 'blocked' ? 'selected' : ''}>Blocked</option></select>
           <button class="btn">Search</button></form>
         ${sellerTable(list)}`;
-      bindSellerActions();
+      bindSellerActions(list);
       $('#s-search').onsubmit = (e) => { e.preventDefault(); tabs.sellers($('#s-q').value, $('#s-status').value); };
       $('#s-status').onchange = () => tabs.sellers($('#s-q').value, $('#s-status').value);
     },
@@ -253,7 +309,7 @@
             <button class="btn btn-sm ${r.seller.status === 'blocked' ? 'btn-success' : 'btn-danger'}" data-a="block" data-id="${r.seller._id}" data-blocked="${r.seller.status === 'blocked'}">${r.seller.status === 'blocked' ? 'Unblock' : 'Block'}</button></div></td></tr>`).join('') ||
           '<tr><td colspan="6" class="center muted" style="padding:30px">No reports 🎉</td></tr>'}
         </tbody></table></div>`;
-      bindSellerActions();
+      bindSellerActions(list);
       $$('[data-res]', main).forEach((b) => (b.onclick = async () => {
         await api(`/api/admin/sellers/${b.dataset.sid}/reports/${b.dataset.res}/resolve`, { method: 'POST' });
         toast('Resolved', 'success'); reload();
@@ -356,6 +412,62 @@
   setInterval(() => { if (!$('#panel-view').classList.contains('hidden')) refreshBadges(); }, 15000);
 
   Object.assign(tabs, {
+    async sim() {
+      const list = await api('/api/admin/sim');
+      main.innerHTML = `
+        <h1>Order simulation</h1>
+        <p class="text-2">Choose any seller account to send <strong>20–50</strong> different orders every <strong>24 hours</strong>. You can start or stop it any time. When running, the seller can approve &amp; confirm orders to get paid into their balance.</p>
+        <form class="card mb-3" id="sim-pick-form">
+          <h3 style="margin-top:0">Start simulation for a seller</h3>
+          <div class="grid-3">
+            <div class="field" style="grid-column:span 1"><label>Choose seller account</label>
+              <select class="input" id="sp-seller" required>${list.map((s) => `<option value="${s._id}">${esc(s.shopName || s.name)} (${esc(s.email)})</option>`).join('')}</select></div>
+            <div class="field"><label>Min orders / 24h</label><input class="input" type="number" id="sp-min" min="1" max="100" value="20" required></div>
+            <div class="field"><label>Max orders / 24h</label><input class="input" type="number" id="sp-max" min="1" max="100" value="50" required></div>
+          </div>
+          <button class="btn btn-gold" id="sp-go">Run order simulation</button>
+        </form>
+        <h3>All sellers</h3>
+        <div class="table-wrap mt-2"><table><thead><tr><th>Seller</th><th>Status</th><th>Range / 24h</th><th>Orders sent</th><th>Next 24h update</th><th>Actions</th></tr></thead><tbody>
+        ${list.map((s) => {
+          const on = !!s.sim?.active;
+          return `<tr>
+            <td><strong>${esc(s.shopName || s.name)}</strong><div class="hint">${esc(s.email)}</div></td>
+            <td>${on ? '<span class="pill success">Running</span>' : '<span class="pill neutral">Stopped</span>'}</td>
+            <td>${s.sim?.minOrders || 20} – ${s.sim?.maxOrders || 50}</td>
+            <td>${s.sim?.totalOrders || 0} <span class="hint">(${s.sim?.totalBatches || 0} batches)</span></td>
+            <td>${on && s.sim?.nextRunAt ? dateTime(s.sim.nextRunAt) : '—'}</td>
+            <td><div class="actions">
+              ${on
+                ? `<button class="btn btn-sm btn-danger" data-sstop="${s._id}">Stop</button><button class="btn btn-sm btn-gold" data-snow="${s._id}">Send batch now</button>`
+                : `<button class="btn btn-sm btn-success" data-sstart="${s._id}">Run</button>`}
+            </div></td></tr>`;
+        }).join('') || '<tr><td colspan="6" class="center muted" style="padding:30px">No sellers yet</td></tr>'}
+        </tbody></table></div>`;
+      $('#sim-pick-form').onsubmit = async (e) => {
+        e.preventDefault();
+        const b = $('#sp-go'); b.disabled = true; b.textContent = 'Starting…';
+        try {
+          const r = await api(`/api/admin/sellers/${$('#sp-seller').value}/sim/start`, { method: 'POST', body: { minOrders: $('#sp-min').value, maxOrders: $('#sp-max').value } });
+          toast(r.message, 'success'); tabs.sim();
+        } catch (err) { toast(err.message, 'error'); b.disabled = false; b.textContent = 'Run order simulation'; }
+      };
+      $$('[data-sstart]', main).forEach((b) => (b.onclick = async () => {
+        b.disabled = true;
+        try { const r = await api(`/api/admin/sellers/${b.dataset.sstart}/sim/start`, { method: 'POST', body: { minOrders: 20, maxOrders: 50 } }); toast(r.message, 'success'); tabs.sim(); }
+        catch (err) { toast(err.message, 'error'); b.disabled = false; }
+      }));
+      $$('[data-sstop]', main).forEach((b) => (b.onclick = async () => {
+        try { const r = await api(`/api/admin/sellers/${b.dataset.sstop}/sim/stop`, { method: 'POST' }); toast(r.message, 'success'); tabs.sim(); }
+        catch (err) { toast(err.message, 'error'); }
+      }));
+      $$('[data-snow]', main).forEach((b) => (b.onclick = async () => {
+        b.disabled = true;
+        try { const r = await api(`/api/admin/sellers/${b.dataset.snow}/sim/run-now`, { method: 'POST' }); toast(r.message, 'success'); tabs.sim(); }
+        catch (err) { toast(err.message, 'error'); b.disabled = false; }
+      }));
+    },
+
     async chat() {
       let activeId = null;
       let shown = 0;

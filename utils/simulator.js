@@ -1,0 +1,134 @@
+// Order simulation generator for selected seller accounts (20-50 orders per 24h)
+const crypto = require('crypto');
+const User = require('../models/User');
+const Product = require('../models/Product');
+const Order = require('../models/Order');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const FIRST_NAMES = [
+  'Emma', 'Liam', 'Olivia', 'Noah', 'Ava', 'Sophia', 'Lucas', 'Mia', 'Ethan', 'Zoe',
+  'Karim', 'Yasmine', 'Omar', 'Nadia', 'Chloe', 'Daniel', 'Ines', 'Amir', 'Sara', 'Mateo',
+  'Elena', 'Julian', 'Layla', 'Adam', 'Hannah', 'Tariq', 'Camille', 'Victor', 'Maya', 'Rayan',
+];
+const LAST_NAMES = [
+  'Laurent', 'Bennett', 'Al-Mansoor', 'Martin', 'Silva', 'Haddad', 'Moreau', 'Carter', 'Rossi', 'Keller',
+  'Bennani', 'Wright', 'Dubois', 'Patel', 'Garcia', 'Novak', 'Kim', 'Hassan', 'Clark', 'Romano',
+];
+const PLACES = [
+  ['Paris', 'France'], ['London', 'United Kingdom'], ['New York', 'United States'], ['Dubai', 'UAE'],
+  ['Casablanca', 'Morocco'], ['Madrid', 'Spain'], ['Milan', 'Italy'], ['Berlin', 'Germany'],
+  ['Toronto', 'Canada'], ['Riyadh', 'Saudi Arabia'], ['Amsterdam', 'Netherlands'], ['Lisbon', 'Portugal'],
+  ['Brussels', 'Belgium'], ['Zurich', 'Switzerland'], ['Doha', 'Qatar'],
+];
+const STREETS = ['Oak Ave', 'Rue Saint-Honoré', 'King St', 'Avenue Hassan II', 'Broadway', 'Via Roma', 'Park Lane', 'Gran Vía'];
+
+const randInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const round2 = (n) => Math.round(n * 100) / 100;
+
+async function generateOrderBatch(sellerId, min = 20, max = 50) {
+  const lo = Math.max(1, Math.min(100, parseInt(min, 10) || 20));
+  const hi = Math.max(lo, Math.min(100, parseInt(max, 10) || 50));
+  const count = randInt(lo, hi);
+
+  // Prefer the seller's own active listings; fallback to active storefront/catalog items if empty
+  let pool = await Product.find({ seller: sellerId, isCatalog: false, status: 'active' }).limit(40).lean();
+  if (!pool.length) pool = await Product.find({ isCatalog: false, status: 'active' }).limit(40).lean();
+  if (!pool.length) pool = await Product.find({ isCatalog: true, status: 'active' }).limit(40).lean();
+  if (!pool.length) return 0;
+
+  const now = Date.now();
+  const docs = [];
+  for (let i = 0; i < count; i++) {
+    const first = pick(FIRST_NAMES);
+    const last = pick(LAST_NAMES);
+    const [city, country] = pick(PLACES);
+    const email = `${first.toLowerCase()}.${last.toLowerCase().replace(/[^a-z]/g, '')}${randInt(10, 99)}@example.com`;
+    const numItems = Math.min(pool.length, randInt(1, 3));
+    const chosen = [];
+    const usedIds = new Set();
+    for (let k = 0; k < numItems; k++) {
+      let p = pick(pool);
+      if (usedIds.has(String(p._id)) && pool.length > chosen.length) {
+        p = pool.find((x) => !usedIds.has(String(x._id))) || p;
+      }
+      usedIds.add(String(p._id));
+      const qty = randInt(1, 2);
+      const size = p.sizes?.length ? pick(p.sizes) : '';
+      chosen.push({
+        product: p._id,
+        seller: sellerId,
+        title: p.title,
+        image: p.images?.[0] || '/images/hero.webp',
+        price: p.price,
+        qty,
+        size,
+      });
+    }
+    const subtotal = round2(chosen.reduce((a, it) => a + it.price * it.qty, 0));
+    const shipping = subtotal >= 150 ? 0 : 9.9;
+    const total = round2(subtotal + shipping);
+    const method = Math.random() < 0.6 ? 'usdt' : 'paypal';
+    const createdAt = new Date(now - randInt(0, 12 * 60 * 60 * 1000));
+    const orderNumber = 'TOF-' + Date.now().toString(36).toUpperCase() + crypto.randomBytes(2).toString('hex').toUpperCase();
+
+    docs.push({
+      orderNumber,
+      items: chosen,
+      buyer: {
+        name: `${first} ${last}`,
+        email,
+        phone: `+1 555 ${randInt(100, 999)} ${randInt(1000, 9999)}`,
+        address: `${randInt(10, 890)} ${pick(STREETS)}`,
+        city,
+        zip: String(randInt(10000, 99999)),
+        country,
+      },
+      subtotal,
+      discount: 0,
+      shipping,
+      total,
+      paymentMethod: method,
+      paymentRef: method === 'paypal' ? `PayPal ${email}` : 'USDT TRC20',
+      status: 'pending',
+      statusHistory: [{ status: 'pending', at: createdAt }],
+      credited: false,
+      stockReserved: false,
+      simulated: true,
+      createdAt,
+      updatedAt: createdAt,
+    });
+  }
+
+  await Order.insertMany(docs);
+  return docs.length;
+}
+
+// Atomically process any active simulations whose 24h timer is due
+async function processDueSimulations(sellerId = null) {
+  const now = new Date();
+  const filter = { role: 'seller', 'sim.active': true, 'sim.nextRunAt': { $lte: now } };
+  if (sellerId) filter._id = sellerId;
+  const due = await User.find(filter).select('_id').lean();
+  if (!due.length) return 0;
+
+  let totalCreated = 0;
+  for (const s of due) {
+    const next = new Date(Date.now() + DAY_MS);
+    const claimed = await User.findOneAndUpdate(
+      { _id: s._id, 'sim.active': true, 'sim.nextRunAt': { $lte: now } },
+      { $set: { 'sim.nextRunAt': next, 'sim.lastRunAt': now }, $inc: { 'sim.totalBatches': 1 } },
+      { new: true }
+    );
+    if (!claimed) continue;
+    const n = await generateOrderBatch(claimed._id, claimed.sim?.minOrders, claimed.sim?.maxOrders);
+    if (n) {
+      await User.updateOne({ _id: claimed._id }, { $inc: { 'sim.totalOrders': n } });
+      totalCreated += n;
+    }
+  }
+  return totalCreated;
+}
+
+module.exports = { DAY_MS, generateOrderBatch, processDueSimulations };

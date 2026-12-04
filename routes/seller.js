@@ -6,6 +6,8 @@ const Product = require('../models/Product');
 const Category = require('../models/Category');
 const Order = require('../models/Order');
 const Transaction = require('../models/Transaction');
+const User = require('../models/User');
+const { processDueSimulations } = require('../utils/simulator');
 const upload = require('../middleware/upload');
 const { requireSeller } = require('../middleware/auth');
 
@@ -27,9 +29,12 @@ function removeUpload(url) {
 // GET /api/seller/stats
 router.get('/stats', async (req, res) => {
   const sellerId = req.user._id;
+  if (req.user.sim?.active && req.user.sim.nextRunAt && new Date(req.user.sim.nextRunAt) <= new Date()) {
+    await processDueSimulations(sellerId);
+  }
   const [listings, orders] = await Promise.all([
     Product.find({ seller: sellerId, isCatalog: false }).lean(),
-    Order.find({ 'items.seller': sellerId }).sort({ createdAt: -1 }).limit(50).lean(),
+    Order.find({ 'items.seller': sellerId }).sort({ createdAt: -1 }).limit(150).lean(),
   ]);
   const myOrders = orders.map((o) => {
     const items = o.items.filter((i) => String(i.seller) === String(sellerId));
@@ -239,6 +244,66 @@ router.post('/catalog/:id/choose', async (req, res) => {
     sourceProduct: src._id,
   });
   res.status(201).json(listing);
+});
+
+// Helper: atomically confirm a pending order and credit each seller's balance
+async function creditAndConfirmOrder(orderId, sellerId) {
+  const order = await Order.findOneAndUpdate(
+    { _id: orderId, 'items.seller': sellerId, status: 'pending', credited: false },
+    { $set: { status: 'paid', credited: true }, $push: { statusHistory: { status: 'paid', at: new Date() } } },
+    { new: true }
+  );
+  if (!order) return null;
+
+  const perSeller = {};
+  order.items.forEach((i) => {
+    perSeller[i.seller] = (perSeller[i.seller] || 0) + i.price * i.qty;
+  });
+  let myCredit = 0;
+  for (const [sid, amt] of Object.entries(perSeller)) {
+    const amount = Math.round(amt * 100) / 100;
+    if (String(sid) === String(sellerId)) myCredit = amount;
+    await User.updateOne({ _id: sid }, { $inc: { balance: amount } });
+    await Transaction.create({
+      user: sid,
+      type: 'sale',
+      method: 'order',
+      amount,
+      details: { orderId: order.orderNumber },
+      note: 'Sale ' + order.orderNumber,
+      status: 'approved',
+      reviewedAt: new Date(),
+    });
+  }
+  for (const i of order.items) {
+    await Product.updateOne({ _id: i.product }, { $inc: order.stockReserved ? { sales: i.qty } : { sales: i.qty, stock: -i.qty } });
+  }
+  return { orderNumber: order.orderNumber, creditedAmount: myCredit };
+}
+
+// POST /api/seller/orders/confirm-all  (approve & confirm all pending orders for this seller)
+router.post('/orders/confirm-all', async (req, res) => {
+  const pending = await Order.find({ 'items.seller': req.user._id, status: 'pending', credited: false }).select('_id').limit(100).lean();
+  let confirmed = 0;
+  let totalCredit = 0;
+  for (const o of pending) {
+    const r = await creditAndConfirmOrder(o._id, req.user._id);
+    if (r) {
+      confirmed++;
+      totalCredit = Math.round((totalCredit + r.creditedAmount) * 100) / 100;
+    }
+  }
+  const u = await User.findById(req.user._id).select('balance').lean();
+  res.json({ ok: true, confirmed, creditedAmount: totalCredit, balance: u?.balance ?? req.user.balance });
+});
+
+// POST /api/seller/orders/:id/confirm  (approve & confirm one pending order and credit balance)
+router.post('/orders/:id/confirm', async (req, res) => {
+  if (!isId(req.params.id)) return res.status(404).json({ message: 'Order not found' });
+  const r = await creditAndConfirmOrder(req.params.id, req.user._id);
+  if (!r) return res.status(400).json({ message: 'Order is already confirmed or not found' });
+  const u = await User.findById(req.user._id).select('balance').lean();
+  res.json({ ok: true, ...r, balance: u?.balance ?? req.user.balance });
 });
 
 module.exports = router;

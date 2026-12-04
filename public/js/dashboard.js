@@ -75,6 +75,7 @@
       $('#ov-choose').onclick = () => go('catalog');
       $('#ov-deposit').onclick = () => go('wallet', 'deposit');
       $('#ov-withdraw').onclick = () => go('wallet', 'withdraw');
+      bindOrderConfirm(() => tabs.overview());
     },
 
     async listings() {
@@ -172,7 +173,30 @@
 
     async orders() {
       const s = await api('/api/seller/stats');
-      main.innerHTML = `<h1>Orders</h1><p class="text-2">Orders containing your products. Your balance is credited when payment is confirmed.</p>${ordersTable(s.orders)}`;
+      const pending = s.orders.filter((o) => o.status === 'pending').length;
+      main.innerHTML = `
+        <div class="flex between wrap">
+          <div><h1>Orders</h1><p class="text-2">Approve and confirm orders to receive the payment into your balance.</p></div>
+          ${pending ? `<button class="btn btn-gold" id="ord-confirm-all">Approve &amp; Confirm All (${pending})</button>` : ''}
+        </div>
+        ${ordersTable(s.orders)}`;
+      bindOrderConfirm(() => tabs.orders());
+      if ($('#ord-confirm-all')) {
+        $('#ord-confirm-all').onclick = async () => {
+          const btn = $('#ord-confirm-all');
+          btn.disabled = true;
+          btn.textContent = 'Confirming…';
+          try {
+            const r = await api('/api/seller/orders/confirm-all', { method: 'POST' });
+            toast(`${r.confirmed} order(s) confirmed! +${money(r.creditedAmount)} added to your balance`, 'success');
+            me = (await api('/api/auth/me')).user;
+            tabs.orders();
+          } catch (e) {
+            toast(e.message, 'error');
+            btn.disabled = false;
+          }
+        };
+      }
     },
 
     async settings() {
@@ -226,11 +250,31 @@
 
   function ordersTable(orders) {
     return `<div class="table-wrap"><table>
-      <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Items</th><th>Amount</th><th>Status</th></tr></thead>
+      <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Items</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead>
       <tbody>${orders.map((o) => `<tr><td><strong>${esc(o.orderNumber)}</strong></td><td>${date(o.createdAt)}</td>
         <td>${esc(o.buyer.name)}<div class="hint">${esc([o.buyer.city, o.buyer.country].filter(Boolean).join(', '))}</div></td>
         <td>${o.items.map((i) => `${esc(i.title)} ×${i.qty}${i.size ? ' (' + esc(i.size) + ')' : ''}`).join('<br>')}</td>
-        <td>${money(o.amount)}</td><td>${pill(o.status)}</td></tr>`).join('') || '<tr><td colspan="6" class="center muted" style="padding:30px">No orders yet</td></tr>'}</tbody></table></div>`;
+        <td><strong>${money(o.amount)}</strong></td><td>${pill(o.status)}</td>
+        <td>${o.status === 'pending' ? `<button class="btn btn-sm btn-gold" data-confirm-ord="${o._id}">Approve &amp; Confirm</button>` : o.status === 'cancelled' ? '<span class="hint">Cancelled</span>' : '<span class="hint" style="color:var(--success)">✓ Credited</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="center muted" style="padding:30px">No orders yet</td></tr>'}</tbody></table></div>`;
+  }
+
+  function bindOrderConfirm(refresh) {
+    $$('[data-confirm-ord]', main).forEach((b) => {
+      b.onclick = async () => {
+        b.disabled = true;
+        b.textContent = 'Confirming…';
+        try {
+          const r = await api(`/api/seller/orders/${b.dataset.confirmOrd}/confirm`, { method: 'POST' });
+          toast(`Order ${r.orderNumber} confirmed! +${money(r.creditedAmount)} added to your balance`, 'success');
+          me = (await api('/api/auth/me')).user;
+          refresh();
+        } catch (e) {
+          toast(e.message, 'error');
+          b.disabled = false;
+          b.textContent = 'Approve & Confirm';
+        }
+      };
+    });
   }
 
   // ---------------- Wallet forms ----------------

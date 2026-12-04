@@ -48,19 +48,6 @@
     )
     .join('');
 
-  // Sellers
-  $('#seller-grid').innerHTML = sellers
-    .map(
-      (s) => `
-      <a class="seller-card reveal" href="/seller?id=${s._id}">
-        ${avatar(s)}
-        <h3>${esc(s.shopName || s.name)}</h3>
-        <div class="rating-line" style="justify-content:center">${stars(s.rating)} ${s.rating || '—'}</div>
-        <div class="meta"><div><strong>${s.products}</strong>Products</div><div><strong>${s.sales}</strong>Sales</div></div>
-      </a>`
-    )
-    .join('');
-
   reveal();
 
   $('#newsletter-form').addEventListener('submit', async (e) => {

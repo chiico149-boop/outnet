@@ -68,6 +68,7 @@ router.get('/sellers', async (req, res) => {
       status: s.status,
       flagged: s.flagged,
       verified: !!s.verified,
+      metrics: s.metrics || { todaySales: 0, totalSales: 0, todayProfit: 0, totalProfit: 0, followers: 0 },
       sim: s.sim || { active: false, minOrders: 20, maxOrders: 50 },
       products: map[String(s._id)] || 0,
       openReports: (s.reports || []).filter((r) => !r.resolved).length,

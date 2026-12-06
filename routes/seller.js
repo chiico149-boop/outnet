@@ -52,7 +52,13 @@ router.get('/stats', async (req, res) => {
   const since = new Date();
   since.setHours(0, 0, 0, 0);
   since.setDate(since.getDate() - 29);
-  const sales = await Transaction.find({ user: sellerId, type: 'sale', status: 'approved', createdAt: { $gte: since } }).select('amount createdAt').lean();
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
+  const [sales, allSalesAgg, todaySalesAgg] = await Promise.all([
+    Transaction.find({ user: sellerId, type: 'sale', status: 'approved', createdAt: { $gte: since } }).select('amount createdAt').lean(),
+    Transaction.aggregate([{ $match: { user: sellerId, type: 'sale', status: 'approved' } }, { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$amount' } } }]),
+    Transaction.aggregate([{ $match: { user: sellerId, type: 'sale', status: 'approved', createdAt: { $gte: todayStart } } }, { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$amount' } } }]),
+  ]);
   const buckets = new Map();
   for (let i = 0; i < 30; i++) {
     const d = new Date(since);
@@ -67,11 +73,29 @@ router.get('/stats', async (req, res) => {
     }
   }
   const chart = [...buckets.values()];
+  const m = req.user.metrics || {};
+  const liveTotalCount = allSalesAgg[0]?.count || 0;
+  const liveTotalAmt = allSalesAgg[0]?.amount || 0;
+  const liveTodayCount = todaySalesAgg[0]?.count || 0;
+  const liveTodayAmt = todaySalesAgg[0]?.amount || 0;
+  const listingSales = listings.reduce((a, p) => a + (p.sales || 0), 0);
+
+  const todaySales = (m.todaySales || 0) + liveTodayCount;
+  const totalSales = m.totalSales ? m.totalSales + liveTotalCount : listingSales + liveTotalCount;
+  const todayProfit = Math.round(((m.todayProfit || 0) + liveTodayAmt) * 100) / 100;
+  const totalProfit = Math.round(((m.totalProfit || 0) + liveTotalAmt) * 100) / 100;
+  const followers = m.followers || 0;
+
   res.json({
     balance: req.user.balance,
     listings: listings.length,
     active: listings.filter((p) => p.status === 'active').length,
-    sales: listings.reduce((a, p) => a + (p.sales || 0), 0),
+    sales: totalSales,
+    todaySales,
+    totalSales,
+    todayProfit,
+    totalProfit,
+    followers,
     reviews: listings.reduce((a, p) => a + (p.numReviews || 0), 0),
     lowStock: listings.filter((p) => p.status === 'active' && p.stock <= 5).length,
     chart,

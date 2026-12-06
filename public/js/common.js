@@ -121,6 +121,8 @@ const TOF = (() => {
   const stockTag = (p) =>
     p.stock <= 0 ? '<span class="tag tag-out">SOLD OUT</span>' : p.stock <= 5 ? `<span class="tag tag-low">ONLY ${p.stock} LEFT</span>` : '';
 
+  const isHome = () => location.pathname === '/' || location.pathname === '/index';
+
   function productCard(p) {
     const off = p.comparePrice > p.price ? Math.round((1 - p.price / p.comparePrice) * 100) : 0;
     const s = p.seller || {};
@@ -130,7 +132,7 @@ const TOF = (() => {
         <a href="/product?id=${p._id}" class="media">
           ${soldOut || (p.stock !== undefined && p.stock <= 5) ? stockTag(p) : off ? `<span class="tag">-${off}%</span>` : p.featured ? '<span class="tag">BESTSELLER</span>' : ''}
           <img src="${esc(p.images?.[0])}" alt="${esc(p.title)}" loading="lazy">
-          ${soldOut ? '' : `<div class="quick"><button class="btn btn-gold btn-block btn-sm" data-add="${p._id}">${I.bag} Add to bag</button></div>`}
+          ${soldOut || isHome() ? '' : `<div class="quick"><button class="btn btn-gold btn-block btn-sm" data-add="${p._id}">${I.bag} Add to bag</button></div>`}
         </a>
         ${heartBtn(p._id, 'on-card')}
         <div class="body">
@@ -264,10 +266,11 @@ const TOF = (() => {
             <input class="input" type="search" name="q" id="global-search" placeholder="Search dresses, sneakers, watches…" value="${esc(qs('q') || '')}">
           </form>
           <div class="header-actions">
-            <a href="/shop" class="btn btn-sm btn-dark"><span class="btn-text">Shop all</span>${I.grid.replace('<svg', '<svg class="m-only"')}</a>
+            ${isHome() ? '' : `<a href="/shop" class="btn btn-sm btn-dark"><span class="btn-text">Shop all</span>${I.grid.replace('<svg', '<svg class="m-only"')}</a>`}
+            <a href="/signup" class="btn btn-sm btn-gold" id="seller-signup-btn"><span class="btn-text">Start selling</span></a>
             <a href="/login" class="btn btn-sm" id="account-btn">${I.user}<span class="btn-text">Seller login</span></a>
             <a href="/wishlist" class="icon-btn" id="wish-btn" aria-label="Wishlist"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20.5s-7.5-4.6-9.5-9.3C1.2 7.9 3 4.5 6.4 4.5c2 0 3.5 1.1 4.3 2.4h.6c.8-1.3 2.3-2.4 4.3-2.4 3.4 0 5.2 3.4 3.9 6.7-2 4.7-7.5 9.3-7.5 9.3z"/></svg><span class="badge-count hidden" id="wish-count">0</span></a>
-            <a href="/cart" class="icon-btn" id="cart-btn" aria-label="Shopping bag">${I.bag}<span class="badge-count hidden" id="cart-count">0</span></a>
+            ${isHome() ? '' : `<a href="/cart" class="icon-btn" id="cart-btn" aria-label="Shopping bag">${I.bag}<span class="badge-count hidden" id="cart-count">0</span></a>`}
           </div>
         </div>
         <nav class="cat-nav" aria-label="Categories"><div class="container"><ul id="cat-nav-list">
@@ -321,6 +324,8 @@ const TOF = (() => {
       if (s.seller) {
         b.href = '/dashboard';
         b.innerHTML = `${I.user}<span class="btn-text">${esc(s.seller.shopName || s.seller.name)}</span>`;
+        const sb = $('#seller-signup-btn');
+        if (sb) sb.style.display = 'none';
       }
     });
 

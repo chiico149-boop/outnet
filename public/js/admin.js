@@ -103,6 +103,28 @@
         modal('Temporary password', `<p class="text-2">Send this to the seller (<strong style="color:var(--text)">${esc(r.email)}</strong>). It is shown <strong>only once</strong>.</p><div class="addr" style="justify-content:center;font-size:1.5rem;letter-spacing:.1em;font-weight:700;color:var(--gold)">${esc(r.tempPassword)}</div><p class="hint mt-2">They can change it in Settings → Change password.</p>`);
       } catch (e) { toast(e.message, 'error'); }
     },
+    editMetrics(s) {
+      const m0 = s.metrics || {};
+      modal('Edit seller metrics — ' + esc(s.shopName || s.name), `
+        <form id="metrics-form">
+          <div class="grid-2">
+            <div class="field"><label>Today total sales</label><input class="input" type="number" min="0" name="todaySales" value="${m0.todaySales || 0}" required></div>
+            <div class="field"><label>Total sales (orders)</label><input class="input" type="number" min="0" name="totalSales" value="${m0.totalSales || 0}" required></div>
+            <div class="field"><label>Today sales profit (USD)</label><input class="input" type="number" step="0.01" min="0" name="todayProfit" value="${m0.todayProfit || 0}" required></div>
+            <div class="field"><label>Sales profit total (USD)</label><input class="input" type="number" step="0.01" min="0" name="totalProfit" value="${m0.totalProfit || 0}" required></div>
+          </div>
+          <div class="field"><label>Number of followers</label><input class="input" type="number" min="0" name="followers" value="${m0.followers || 0}" required></div>
+          <button class="btn btn-gold btn-block">Save metrics</button>
+        </form>`, { onOpen: (m, close) => {
+          m.querySelector('#metrics-form').onsubmit = async (e) => {
+            e.preventDefault();
+            try {
+              await api(`/api/admin/sellers/${s._id}/metrics`, { method: 'PUT', body: Object.fromEntries(new FormData(e.target)) });
+              toast('Metrics updated', 'success'); close(); reload();
+            } catch (err) { toast(err.message, 'error'); }
+          };
+        }});
+    },
     async sim(id, name, currentSim = {}) {
       const active = !!currentSim.active;
       const min = currentSim.minOrders || 20;
@@ -166,13 +188,20 @@
         <div class="stat-grid" style="grid-template-columns:repeat(3,1fr);margin:20px 0">
           <div class="stat highlight"><span>Balance</span><strong>${money(s.balance)}</strong></div>
           <div class="stat"><span>Listings</span><strong>${products.length}</strong></div>
-          <div class="stat"><span>Reports</span><strong>${s.reports.length}</strong></div></div>
+          <div class="stat"><span>Reports</span><strong>${s.reports.length}</strong></div>
+          <div class="stat"><span>Today sales</span><strong>${s.metrics?.todaySales || 0}</strong></div>
+          <div class="stat"><span>Total sales</span><strong>${s.metrics?.totalSales || 0}</strong></div>
+          <div class="stat"><span>Followers</span><strong>${s.metrics?.followers || 0}</strong></div>
+          <div class="stat"><span>Today profit</span><strong>${money(s.metrics?.todayProfit || 0)}</strong></div>
+          <div class="stat highlight"><span>Total profit</span><strong>${money(s.metrics?.totalProfit || 0)}</strong></div>
+        </div>
         <h4>Payment information</h4>
         <div class="table-wrap"><table><tbody>
           <tr><td class="muted">PayPal</td><td>${esc(s.payout?.paypalEmail || '—')}</td></tr>
           <tr><td class="muted">USDT</td><td>${esc(s.payout?.usdtNetwork || '')} <span style="word-break:break-all">${esc(s.payout?.usdtAddress || '—')}</span></td></tr></tbody></table></div>
         <div class="flex wrap mt-2">
           <button class="btn btn-success btn-sm" data-act="credit">Deposit</button>
+          <button class="btn btn-sm" data-act="metrics">Edit metrics</button>
           <button class="btn btn-sm ${s.status === 'blocked' ? 'btn-success' : 'btn-danger'}" data-act="block">${s.status === 'blocked' ? 'Unblock' : 'Block'}</button>
           <button class="btn btn-warning btn-sm" data-act="report">Report</button>
           <a class="btn btn-sm" href="/seller?id=${s._id}" target="_blank">Open shop</a></div>
@@ -184,6 +213,7 @@
         <div class="table-wrap"><table><tbody>${transactions.map((t) => `<tr><td>${dateTime(t.createdAt)}</td><td>${TX[t.type]}</td><td>${txDetails(t)}</td><td>${money(t.amount)}</td><td>${pill(t.status)}</td></tr>`).join('') || '<tr><td class="muted">No transactions</td></tr>'}</tbody></table></div>
       `, { wide: true, onOpen: (m, close) => {
         m.querySelector('[data-act=credit]').onclick = () => { close(); actions.credit(s._id, s.shopName || s.name); };
+        m.querySelector('[data-act=metrics]').onclick = () => { close(); actions.editMetrics(s); };
         m.querySelector('[data-act=block]').onclick = () => { close(); actions.block(s._id, s.status === 'blocked'); };
         m.querySelector('[data-act=report]').onclick = () => { close(); actions.report(s._id, s.shopName || s.name); };
         m.querySelectorAll('[data-resolve]').forEach((b) => (b.onclick = async () => {

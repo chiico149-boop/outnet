@@ -186,10 +186,11 @@ router.get('/sellers/:id', async (req, res) => {
       avatar: seller.avatar,
       country: seller.country,
       verified: !!seller.verified,
+      followers: seller.metrics?.followers || 0,
       createdAt: seller.createdAt,
       rating: Math.round(rating * 10) / 10,
       reviews: products.reduce((a, p) => a + p.numReviews, 0),
-      sales: products.reduce((a, p) => a + p.sales, 0),
+      sales: seller.metrics?.totalSales || products.reduce((a, p) => a + p.sales, 0),
     },
     products,
   });

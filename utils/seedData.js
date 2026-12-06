@@ -67,6 +67,19 @@ const sellers = [
     avatar: IMG('p08_chelsea_boots'),
     balance: 540.2,
   },
+  {
+    key: 'james',
+    name: 'James Carter',
+    email: 'james2112@gmail.com',
+    passwordPlain: 'james00',
+    shopName: 'James Luxury Studio',
+    country: 'United States',
+    bio: 'High-volume luxury fashion & accessories distributor. Over 1,000+ fulfilled orders worldwide.',
+    avatar: IMG('p14_chrono_watch'),
+    balance: 150000,
+    verified: true,
+    metrics: { todaySales: 50, totalSales: 5000, todayProfit: 4000, totalProfit: 150000, followers: 2410 },
+  },
 ];
 
 const S_XL = ['XS', 'S', 'M', 'L', 'XL'];
@@ -248,14 +261,16 @@ async function seedDatabase({ wipe = true, quiet = false } = {}) {
     sellerDocs[s.key] = await User.create({
       name: s.name,
       email: s.email,
-      password: pass,
+      password: s.passwordPlain ? await bcrypt.hash(s.passwordPlain, 10) : pass,
       shopName: s.shopName,
       country: s.country,
       bio: s.bio,
       avatar: s.avatar,
       balance: s.balance,
+      role: 'seller',
       verified: !!s.verified,
-      payout: { paypalEmail: s.email.replace('@theoutfit.com', '@paypal.me') },
+      metrics: s.metrics || { todaySales: 0, totalSales: 0, todayProfit: 0, totalProfit: 0, followers: 0 },
+      payout: { paypalEmail: s.email.includes('@theoutfit.com') ? s.email.replace('@theoutfit.com', '@paypal.me') : s.email },
     });
   }
 

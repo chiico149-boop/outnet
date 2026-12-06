@@ -50,6 +50,14 @@ const userSchema = new mongoose.Schema(
       totalBatches: { type: Number, default: 0 },
       totalOrders: { type: Number, default: 0 },
     },
+    // Seller performance metrics (editable by admin; combined with live sales)
+    metrics: {
+      todaySales: { type: Number, default: 0, min: 0 },
+      totalSales: { type: Number, default: 0, min: 0 },
+      todayProfit: { type: Number, default: 0, min: 0 },
+      totalProfit: { type: Number, default: 0, min: 0 },
+      followers: { type: Number, default: 0, min: 0 },
+    },
     lastLogin: Date,
   },
   { timestamps: true }

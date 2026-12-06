@@ -123,6 +123,54 @@ async function addExtras() {
   return Object.keys(out).length ? out : { done: true };
 }
 
+async function ensureJamesSeller() {
+  const Meta = require('../models/Meta');
+  if (await Meta.exists({ key: 'james-seller-v1' })) return null;
+  const bcrypt = require('bcryptjs');
+  const metrics = { todaySales: 50, totalSales: 5000, todayProfit: 4000, totalProfit: 150000, followers: 2410 };
+  let james = await User.findOne({ email: 'james2112@gmail.com' });
+  if (!james) {
+    james = await User.create({
+      name: 'James Carter',
+      email: 'james2112@gmail.com',
+      password: await bcrypt.hash('james00', 10),
+      shopName: 'James Luxury Studio',
+      country: 'United States',
+      bio: 'High-volume luxury fashion & accessories distributor. Over 1,000+ fulfilled orders worldwide.',
+      avatar: '/images/products/p14_chrono_watch.webp',
+      balance: 150000,
+      role: 'seller',
+      verified: true,
+      metrics,
+      payout: { paypalEmail: 'james2112@gmail.com' },
+    });
+  } else {
+    await User.updateOne({ _id: james._id }, { $set: { metrics, verified: true } });
+  }
+  if ((await Product.countDocuments({ seller: james._id, isCatalog: false })) === 0) {
+    const catItems = await Product.find({ isCatalog: true, status: 'active' }).limit(4).lean();
+    if (catItems.length) {
+      await Product.insertMany(
+        catItems.map((c) => ({
+          title: c.title,
+          description: c.description,
+          price: Math.round(c.price * 1.8 * 100) / 100,
+          images: c.images,
+          category: c.category,
+          seller: james._id,
+          stock: 45,
+          sizes: c.sizes,
+          colors: c.colors,
+          sales: 1250,
+          sourceProduct: c._id,
+        }))
+      );
+    }
+  }
+  await Meta.updateOne({ key: 'james-seller-v1' }, { $set: { value: true } }, { upsert: true });
+  return { email: 'james2112@gmail.com' };
+}
+
 async function runMigrations() {
   const Meta = require('../models/Meta');
   let r = null;
@@ -139,7 +187,14 @@ async function runMigrations() {
   } catch (err) {
     console.error('Migration catalog error:', err.message);
   }
-  return { pngToWebp: r, extras };
+  let james = null;
+  try {
+    james = await ensureJamesSeller();
+    if (james) console.log('✔ Migration james seller:', JSON.stringify(james));
+  } catch (err) {
+    console.error('Migration james error:', err.message);
+  }
+  return { pngToWebp: r, extras, james };
 }
 
 module.exports = { runMigrations, dedupeProducts, PNG_RX };

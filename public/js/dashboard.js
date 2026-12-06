@@ -55,8 +55,12 @@
           <div class="flex wrap"><button class="btn btn-gold" id="ov-add">${I.plus} Add listing</button><button class="btn" id="ov-choose">Choose products</button></div></div>
         <div class="stat-grid">
           <div class="stat highlight"><span>Balance</span><strong>${money(s.balance)}</strong></div>
+          <div class="stat"><span>Today total sales</span><strong>${Number(s.todaySales || 0).toLocaleString()}</strong></div>
+          <div class="stat"><span>Total sales</span><strong>${Number(s.totalSales || 0).toLocaleString()}</strong>${s.totalSales >= 1000 ? '<span class="pill success mt-1">1K+ Orders</span>' : ''}</div>
+          <div class="stat"><span>Today sales profit</span><strong>${money(s.todayProfit)}</strong></div>
+          <div class="stat highlight"><span>Sales profit total</span><strong>${money(s.totalProfit)}</strong></div>
+          <div class="stat"><span>Followers</span><strong>${Number(s.followers || 0).toLocaleString()}</strong></div>
           <div class="stat"><span>Active listings</span><strong>${s.active}/${s.listings}</strong></div>
-          <div class="stat"><span>Total sales</span><strong>${s.sales}</strong></div>
           <div class="stat"><span>Reviews</span><strong>${s.reviews}</strong></div>
         </div>
         ${s.lowStock ? `<div class="alert warning">⚠ ${s.lowStock} of your active listing${s.lowStock > 1 ? 's are' : ' is'} almost out of stock (5 or fewer). Update the stock in <a href="#" id="go-listings" class="gold-text">My listings</a>.</div>` : ''}

@@ -104,6 +104,22 @@ router.post('/sellers/:id/reset-password', async (req, res) => {
   res.json({ ok: true, email: u.email, tempPassword: temp });
 });
 
+// PUT /api/admin/sellers/:id/metrics  (update seller sales/profit/followers metrics)
+router.put('/sellers/:id/metrics', async (req, res) => {
+  if (!isId(req.params.id)) return res.status(404).json({ message: 'Seller not found' });
+  const num = (v) => Math.max(0, Number(v) || 0);
+  const metrics = {
+    todaySales: Math.round(num(req.body.todaySales)),
+    totalSales: Math.round(num(req.body.totalSales)),
+    todayProfit: Math.round(num(req.body.todayProfit) * 100) / 100,
+    totalProfit: Math.round(num(req.body.totalProfit) * 100) / 100,
+    followers: Math.round(num(req.body.followers)),
+  };
+  const u = await User.findOneAndUpdate({ _id: req.params.id, role: 'seller' }, { $set: { metrics } }, { new: true }).select('metrics').lean();
+  if (!u) return res.status(404).json({ message: 'Seller not found' });
+  res.json({ ok: true, metrics: u.metrics });
+});
+
 // ---------------- Order Simulation (20-50 orders per 24h) ----------------
 const { DAY_MS, generateOrderBatch, processDueSimulations } = require('../utils/simulator');
 

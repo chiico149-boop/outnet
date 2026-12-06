@@ -37,13 +37,15 @@
         <div class="store-head">
           ${avatar(s)}
           <div class="grow">
-            <span class="pill">${I.check.replace('<svg', '<svg width="12"')} Verified seller</span>
+            ${s.verified ? `<span class="pill">${I.check.replace('<svg', '<svg width="12"')} Verified seller</span>` : ''}
+            ${s.sales >= 1000 ? `<span class="pill success" style="margin-left:6px">1K+ Orders</span>` : ''}
             <h1 style="margin:10px 0 4px;font-size:2.4rem">${esc(s.shopName)}</h1>
             <p class="text-2 mb-0" style="max-width:640px">${esc(s.bio || 'Welcome to my shop!')}</p>
             <div class="store-stats">
               <div><strong>${products.length}</strong><span>Products</span></div>
               <div><strong>${s.rating || '—'} ★</strong><span>${s.reviews} reviews</span></div>
-              <div><strong>${s.sales}</strong><span>Sales</span></div>
+              <div><strong>${Number(s.sales || 0).toLocaleString()}</strong><span>Total sales</span></div>
+              <div><strong>${Number(s.followers || 0).toLocaleString()}</strong><span>Followers</span></div>
               <div><strong>${date(s.createdAt)}</strong><span>Joined</span></div>
             </div>
           </div>

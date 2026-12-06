@@ -45,6 +45,7 @@ function sellerDTO(u) {
     status: u.status,
     flagged: u.flagged,
     verified: !!u.verified,
+    metrics: u.metrics || { todaySales: 0, totalSales: 0, todayProfit: 0, totalProfit: 0, followers: 0 },
     payout: u.payout,
     warnings: (u.reports || []).filter((r) => r.byAdmin && !r.resolved).map((r) => ({ reason: r.reason, date: r.createdAt })),
     createdAt: u.createdAt,

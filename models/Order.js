@@ -48,6 +48,7 @@ const orderSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+orderSchema.index({ createdAt: -1, _id: -1 });
 orderSchema.index({ 'items.seller': 1, createdAt: -1 });
 
 orderSchema.pre('save', function (next) {

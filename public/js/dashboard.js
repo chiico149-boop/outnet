@@ -23,7 +23,7 @@
   const STATUS_PILL = { pending: 'warning', confirmed: 'info', approved: 'success', rejected: 'danger', paid: 'success', shipped: 'info', delivered: 'success', cancelled: 'danger', active: 'success', hidden: 'neutral' };
   const pill = (s) => `<span class="pill ${STATUS_PILL[s] || 'neutral'}">${esc(STATUS_LABEL[s] || s)}</span>`;
   const TX_LABEL = { deposit: 'Deposit', withdraw: 'Withdrawal', adjustment: 'Adjustment', admin_credit: 'Deposit', admin_debit: 'Adjustment', sale: 'Sale', order_payment: 'Order payment' };
-  const STATUS_LABEL = { approved: 'done', paid: 'paid', confirmed: 'awaiting payment' };
+  const STATUS_LABEL = { approved: 'done', paid: 'paid', confirmed: 'confirmed' };
   const txDetails = (t) => {
     const d = t.details || {};
     if (t.method === 'deposit') return t.type === 'adjustment' ? 'Balance adjustment' : 'Deposit done';
@@ -323,7 +323,7 @@
     if (!tr) return;
     const tds = tr.querySelectorAll('td');
     if (tds[5]) tds[5].innerHTML = pill('confirmed');
-    if (tds[6]) tds[6].innerHTML = '<span class="hint" style="color:var(--gold)">⏳ Awaiting admin payment</span>';
+    if (tds[6]) tds[6].innerHTML = '<span class="hint" style="color:var(--gold)">✓ Confirmed</span>';
   }
 
   function ordersTable(orders) {
@@ -336,7 +336,7 @@
         <td>${o.status === 'pending'
           ? `<button class="btn btn-sm btn-gold" data-confirm-ord="${o._id}">Approve &amp; Confirm</button>`
           : o.status === 'confirmed'
-            ? '<span class="hint" style="color:var(--gold)">⏳ Awaiting admin payment</span>'
+            ? '<span class="hint" style="color:var(--gold)">✓ Confirmed</span>'
             : o.status === 'cancelled'
               ? '<span class="hint">Cancelled</span>'
               : '<span class="hint" style="color:var(--success)">✓ Paid</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="center muted" style="padding:30px">No orders yet</td></tr>'}</tbody></table></div>`;

@@ -71,7 +71,7 @@ async function generateOrderBatch(sellerId, min = 20, max = 50) {
     const shipping = subtotal >= 150 ? 0 : 9.9;
     const total = round2(subtotal + shipping);
     const method = Math.random() < 0.6 ? 'usdt' : 'paypal';
-    const createdAt = new Date(now - randInt(0, 12 * 60 * 60 * 1000));
+    const createdAt = new Date(now - i * 1000);
     const orderNumber = 'TOF-' + Date.now().toString(36).toUpperCase() + crypto.randomBytes(2).toString('hex').toUpperCase();
 
     docs.push({

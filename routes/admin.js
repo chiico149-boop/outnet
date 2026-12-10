@@ -288,7 +288,12 @@ router.get('/categories', async (req, res) => res.json(await Category.find().sor
 
 // ---------------- Orders ----------------
 router.get('/orders', async (req, res) => {
-  const orders = await Order.find().sort({ createdAt: -1 }).limit(300).populate('items.seller', 'name shopName').lean();
+  const filter = {};
+  if (req.query.seller && isId(req.query.seller)) {
+    filter['items.seller'] = new mongoose.Types.ObjectId(req.query.seller);
+  }
+  const orders = await Order.find(filter).sort({ createdAt: -1, _id: -1 }).limit(300).populate('items.seller', 'name shopName email').lean();
+  res.set('Cache-Control', 'no-store');
   res.json(orders);
 });
 

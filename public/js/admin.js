@@ -254,6 +254,7 @@
       <td>${date(s.createdAt)}</td>
       <td><div class="actions">
         <button class="btn btn-sm" data-a="view" data-id="${s._id}">View</button>
+        <button class="btn btn-sm" data-a="orders" data-id="${s._id}">Orders</button>
         <button class="btn btn-sm ${s.sim?.active ? 'btn-gold' : ''}" data-a="sim" data-id="${s._id}" data-name="${esc(s.shopName || s.name)}">${s.sim?.active ? 'Sim ON' : 'Order Sim'}</button>
         <button class="btn btn-sm btn-success" data-a="credit" data-id="${s._id}" data-name="${esc(s.shopName || s.name)}">Deposit</button>
         <button class="btn btn-sm ${s.status === 'blocked' ? 'btn-success' : 'btn-danger'}" data-a="block" data-id="${s._id}" data-blocked="${s.status === 'blocked'}">${s.status === 'blocked' ? 'Unblock' : 'Block'}</button>
@@ -269,6 +270,12 @@
     $$('[data-a]', main).forEach((b) => (b.onclick = () => {
       const { a, id, name, blocked, v } = b.dataset;
       if (a === 'view') actions.view(id);
+      if (a === 'orders') {
+        current = 'orders';
+        $$('#admin-nav [data-tab]').forEach((x) => x.classList.toggle('active', x.dataset.tab === 'orders'));
+        history.replaceState(null, '', '#orders');
+        tabs.orders(id);
+      }
       if (a === 'sim') {
         const found = lastSellers.find((x) => x._id === id);
         actions.sim(id, name, found?.sim || {});
@@ -423,10 +430,28 @@
         }});
     },
 
-    async orders() {
-      const orders = await api('/api/admin/orders');
+    async orders(sellerId = '') {
+      const [orders, sellers] = await Promise.all([
+        api('/api/admin/orders' + (sellerId ? '?seller=' + encodeURIComponent(sellerId) : '')),
+        api('/api/admin/sellers'),
+      ]);
+      orders.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      const selectedSeller = sellers.find((s) => s._id === sellerId);
       main.innerHTML = `
-        <h1>Orders</h1><p class="text-2">Sellers confirm orders first (<strong>confirmed</strong>). Click <strong>Confirm Payment</strong> (or set status to <strong>paid</strong>) to release the sale payout &amp; profit to the seller's balance.</p>
+        <div class="flex between wrap" style="gap:12px">
+          <div>
+            <h1>Orders</h1>
+            <p class="text-2">Listed from most recent to oldest. Sellers confirm orders first (<strong>confirmed</strong>); click <strong>Confirm Payment</strong> (or set status to <strong>paid</strong>) to release the sale payout &amp; profit.</p>
+          </div>
+        </div>
+        <div class="search-row mb-2" style="align-items:center">
+          <select class="input" id="ord-seller-filter" style="max-width:340px">
+            <option value="">All sellers</option>
+            ${sellers.map((s) => `<option value="${s._id}" ${s._id === sellerId ? 'selected' : ''}>${esc(s.shopName || s.name)} (${esc(s.email)})</option>`).join('')}
+          </select>
+          <button class="btn btn-gold" id="ord-seller-btn">Sellers orders</button>
+          ${sellerId ? `<button class="btn" id="ord-seller-clear">Show all (${orders.length} for ${esc(selectedSeller?.shopName || selectedSeller?.name || 'seller')})</button>` : `<span class="hint">${orders.length} recent orders</span>`}
+        </div>
         <div class="table-wrap"><table><thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Items</th><th>Payment</th><th>Total</th><th>Status &amp; Action</th></tr></thead><tbody>
         ${orders.map((o) => `<tr><td><strong>${esc(o.orderNumber)}</strong></td><td>${dateTime(o.createdAt)}</td>
           <td>${esc(o.buyer.name)}<div class="hint">${esc(o.buyer.email)}<br>${esc([o.buyer.address, o.buyer.city, o.buyer.country].filter(Boolean).join(', '))}</div></td>
@@ -439,13 +464,16 @@
           </div></td></tr>`).join('') ||
           '<tr><td colspan="7" class="center muted" style="padding:30px">No orders yet</td></tr>'}
         </tbody></table></div>`;
+      $('#ord-seller-btn').onclick = () => tabs.orders($('#ord-seller-filter').value);
+      $('#ord-seller-filter').onchange = () => tabs.orders($('#ord-seller-filter').value);
+      if ($('#ord-seller-clear')) $('#ord-seller-clear').onclick = () => tabs.orders('');
       $$('[data-pay-ord]', main).forEach((b) => (b.onclick = async () => {
         b.disabled = true; b.textContent = 'Confirming…';
-        try { await api(`/api/admin/orders/${b.dataset.payOrd}/status`, { method: 'POST', body: { status: 'paid' } }); toast('Payment confirmed — seller balance credited!', 'success'); tabs.orders(); }
+        try { await api(`/api/admin/orders/${b.dataset.payOrd}/status`, { method: 'POST', body: { status: 'paid' } }); toast('Payment confirmed — seller balance credited!', 'success'); tabs.orders(sellerId); }
         catch (e) { toast(e.message, 'error'); b.disabled = false; b.textContent = 'Confirm Payment'; }
       }));
       $$('[data-ord]', main).forEach((s) => (s.onchange = async () => {
-        try { await api(`/api/admin/orders/${s.dataset.ord}/status`, { method: 'POST', body: { status: s.value } }); toast('Order updated', 'success'); tabs.orders(); }
+        try { await api(`/api/admin/orders/${s.dataset.ord}/status`, { method: 'POST', body: { status: s.value } }); toast('Order updated', 'success'); tabs.orders(sellerId); }
         catch (e) { toast(e.message, 'error'); }
       }));
     },

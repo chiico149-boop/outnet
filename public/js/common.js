@@ -38,6 +38,11 @@ const TOF = (() => {
   const money = (n) => '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const date = (d) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
   const dateTime = (d) => new Date(d).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  // DD MMM YY  (e.g. 10 Dec 23)
+  const shortDate = (d) => {
+    const x = new Date(d);
+    return `${String(x.getDate()).padStart(2, '0')} ${x.toLocaleString('en-GB', { month: 'short' })} ${String(x.getFullYear()).slice(-2)}`;
+  };
   const qs = (k) => new URLSearchParams(location.search).get(k);
   const initials = (n) => String(n || '?').split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
 
@@ -368,5 +373,5 @@ const TOF = (() => {
     });
   }
 
-  return { I, $, $$, esc, money, date, dateTime, qs, initials, api, stars, avatar, productCard, toast, modal, cart, wish, getSession, heartBtn, vBadge, stockTag, cacheProducts, loadCategories, renderLayout, reveal, compressImage };
+  return { I, $, $$, esc, money, date, dateTime, shortDate, qs, initials, api, stars, avatar, productCard, toast, modal, cart, wish, getSession, heartBtn, vBadge, stockTag, cacheProducts, loadCategories, renderLayout, reveal, compressImage };
 })();

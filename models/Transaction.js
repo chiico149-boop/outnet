@@ -27,4 +27,8 @@ const transactionSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+// Fast lookups for wallet history, seller stats and the 30-day chart
+transactionSchema.index({ user: 1, type: 1, status: 1, createdAt: -1 });
+transactionSchema.index({ user: 1, createdAt: -1 });
+
 module.exports = mongoose.model('Transaction', transactionSchema);

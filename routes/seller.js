@@ -35,7 +35,7 @@ router.get('/stats', async (req, res) => {
   }
   const [listings, orders, fresh] = await Promise.all([
     Product.find({ seller: sellerId, isCatalog: false }).select('sales numReviews status stock rating').lean(),
-    Order.find({ 'items.seller': sellerId }).sort({ createdAt: -1 }).limit(150).lean(),
+    Order.find({ 'items.seller': sellerId }).sort({ createdAt: -1 }).limit(100).select('orderNumber status createdAt buyer.name buyer.city buyer.country items').lean(),
     User.findById(sellerId).select('balance metrics').lean(),
   ]);
   const myOrders = orders.map((o) => {

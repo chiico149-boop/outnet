@@ -1,6 +1,6 @@
 /* Seller dashboard */
 (async () => {
-  const { I, $, $$, esc, money, date, dateTime, api, avatar, toast, modal, renderLayout, qs } = TOF;
+  const { I, $, $$, esc, money, date, dateTime, shortDate, api, avatar, toast, modal, renderLayout, qs } = TOF;
   await renderLayout();
   $$('[data-i]').forEach((el) => (el.innerHTML = I[el.dataset.i] || ''));
 
@@ -38,7 +38,7 @@
     <div class="table-wrap"><table>
       <thead><tr><th>Date</th><th>Type</th><th>Method / details</th><th>Amount</th><th>Status</th></tr></thead>
       <tbody>${txs.map((t) => `<tr>
-        <td>${dateTime(t.createdAt)}</td><td>${TX_LABEL[t.type] || t.type}</td><td>${txDetails(t)}</td>
+        <td>${shortDate(t.createdAt)}</td><td>${TX_LABEL[t.type] || t.type}</td><td>${txDetails(t)}</td>
         <td style="color:${isCredit(t) ? 'var(--success)' : 'var(--danger)'};font-weight:600">${isCredit(t) ? '+' : '−'}${money(t.amount)}</td>
         <td>${pill(t.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted center">No transactions yet</td></tr>'}</tbody>
     </table></div>`;
@@ -173,7 +173,7 @@
         <h3 class="mt-4">Order earnings <span class="hint" style="font-weight:400">(latest ${w.orderEarnings?.length || 0})</span></h3>
         <div class="table-wrap"><table>
           <thead><tr><th>Date</th><th>Order</th><th>Sale price</th><th>Product cost</th><th>Profit</th></tr></thead>
-          <tbody>${(w.orderEarnings || []).map((e) => `<tr><td>${dateTime(e.createdAt)}</td><td><strong>${esc(e.orderId)}</strong></td>
+          <tbody>${(w.orderEarnings || []).map((e) => `<tr><td>${shortDate(e.createdAt)}</td><td><strong>${esc(e.orderId)}</strong></td>
             <td>${money(e.revenue)}</td><td style="color:var(--danger)">−${money(e.cost)}</td><td style="color:var(--success);font-weight:600">+${money(e.profit)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted center">No confirmed orders yet</td></tr>'}</tbody>
         </table></div>`;
       let method = 'usdt';

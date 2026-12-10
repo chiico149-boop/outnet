@@ -3,6 +3,7 @@
 // - 1 initial deposit of $5,000 from 3 years ago
 // - 8 approved withdrawals totaling $62,000 spread over the last 2.5 years
 // - 40 listings with 168 total 5-star reviews
+const User = require('../models/User');
 const Product = require('../models/Product');
 const Review = require('../models/Review');
 const Transaction = require('../models/Transaction');
@@ -41,7 +42,9 @@ async function populateJamesActivity(jamesId) {
   await Transaction.deleteMany({ user: jamesId });
   const txs = [];
 
-  const depAt = daysAgo(365 * 3); // 3 years ago
+  const depAt = new Date('2023-12-10T12:00:00Z'); // 3 years ago (2023)
+  // Store opened date = same date as the $5,000 initial deposit in 2023
+  await User.collection.updateOne({ _id: jamesId }, { $set: { createdAt: depAt } });
   txs.push({
     user: jamesId,
     type: 'deposit',

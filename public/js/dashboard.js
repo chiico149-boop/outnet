@@ -194,7 +194,7 @@
           btn.textContent = 'Confirming…';
           try {
             const r = await api('/api/seller/orders/confirm-all', { method: 'POST' });
-            toast(`${r.confirmed} order(s) confirmed! ${money(r.paidAmount)} paid from your wallet${r.stoppedInsufficient ? ' (stopped: insufficient balance)' : ''}`, r.stoppedInsufficient ? 'warning' : 'success');
+            toast(`${r.confirmed} order(s) confirmed! Cost ${money(r.costPaid)} · +${money(r.profit)} profit added to balance${r.stoppedInsufficient ? ' (stopped: insufficient balance)' : ''}`, r.stoppedInsufficient ? 'warning' : 'success');
             me = (await api('/api/auth/me')).user;
             tabs.orders();
           } catch (e) {
@@ -272,7 +272,7 @@
         b.textContent = 'Confirming…';
         try {
           const r = await api(`/api/seller/orders/${b.dataset.confirmOrd}/confirm`, { method: 'POST' });
-          toast(`Order ${r.orderNumber} confirmed! ${money(r.paidAmount)} paid from your wallet`, 'success');
+          toast(`Order ${r.orderNumber} confirmed! Cost ${money(r.costPaid)} · +${money(r.profit)} profit added to balance`, 'success');
           me = (await api('/api/auth/me')).user;
           refresh();
         } catch (e) {

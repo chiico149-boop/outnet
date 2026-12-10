@@ -48,21 +48,15 @@ router.get('/stats', async (req, res) => {
       amount: items.reduce((a, i) => a + i.price * i.qty, 0),
     };
   });
-  // Earnings of the last 30 days (credited sales), one bucket per day
+  // Earnings of the last 30 days (credited sales), one UTC-day bucket per day
   const since = new Date();
-  since.setHours(0, 0, 0, 0);
-  since.setDate(since.getDate() - 29);
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const [sales, allSalesAgg, todaySalesAgg] = await Promise.all([
-    Transaction.find({ user: sellerId, type: 'sale', status: 'approved', createdAt: { $gte: since } }).select('amount createdAt').lean(),
-    Transaction.aggregate([{ $match: { user: sellerId, type: 'sale', status: 'approved' } }, { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$amount' } } }]),
-    Transaction.aggregate([{ $match: { user: sellerId, type: 'sale', status: 'approved', createdAt: { $gte: todayStart } } }, { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$amount' } } }]),
-  ]);
+  since.setUTCHours(0, 0, 0, 0);
+  since.setUTCDate(since.getUTCDate() - 29);
+  const sales = await Transaction.find({ user: sellerId, type: 'sale', status: 'approved', createdAt: { $gte: since } }).select('amount createdAt').lean();
   const buckets = new Map();
   for (let i = 0; i < 30; i++) {
     const d = new Date(since);
-    d.setDate(since.getDate() + i);
+    d.setUTCDate(since.getUTCDate() + i);
     buckets.set(d.toISOString().slice(0, 10), { date: d.toISOString().slice(0, 10), amount: 0, orders: 0 });
   }
   for (const t of sales) {
@@ -74,16 +68,12 @@ router.get('/stats', async (req, res) => {
   }
   const chart = [...buckets.values()];
   const m = req.user.metrics || {};
-  const liveTotalCount = allSalesAgg[0]?.count || 0;
-  const liveTotalAmt = allSalesAgg[0]?.amount || 0;
-  const liveTodayCount = todaySalesAgg[0]?.count || 0;
-  const liveTodayAmt = todaySalesAgg[0]?.amount || 0;
   const listingSales = listings.reduce((a, p) => a + (p.sales || 0), 0);
 
-  const todaySales = (m.todaySales || 0) + liveTodayCount;
-  const totalSales = m.totalSales ? m.totalSales + liveTotalCount : listingSales + liveTotalCount;
-  const todayProfit = Math.round(((m.todayProfit || 0) + liveTodayAmt) * 100) / 100;
-  const totalProfit = Math.round(((m.totalProfit || 0) + liveTotalAmt) * 100) / 100;
+  const todaySales = m.todaySales || 0;
+  const totalSales = m.totalSales || listingSales;
+  const todayProfit = Math.round((m.todayProfit || 0) * 100) / 100;
+  const totalProfit = Math.round((m.totalProfit || 0) * 100) / 100;
   const followers = m.followers || 0;
 
   res.json({
@@ -270,51 +260,107 @@ router.post('/catalog/:id/choose', async (req, res) => {
   res.status(201).json(listing);
 });
 
-// Helper: pay order price from seller's wallet balance first, then atomically confirm the order
+const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+
+// Helper: verify wallet >= order price, pay supplier cost, credit sale revenue (+profit net),
+// update today/total sales & profit, 30-day chart, and store product sales.
 async function confirmOrderFromWallet(orderId, sellerId) {
   const existing = await Order.findOne({ _id: orderId, 'items.seller': sellerId, status: 'pending', credited: false }).lean();
   if (!existing) return { notFound: true };
 
-  const orderAmount = Math.round(
-    existing.items
-      .filter((i) => String(i.seller) === String(sellerId))
-      .reduce((a, i) => a + i.price * i.qty, 0) * 100
-  ) / 100;
+  const myItems = existing.items.filter((i) => String(i.seller) === String(sellerId));
+  const orderRevenue = round2(myItems.reduce((a, i) => a + i.price * i.qty, 0));
 
-  // Deduct the order price from the seller's wallet balance (must have enough balance)
+  // Look up supplier cost from linked catalog products (fallback: 60% of selling price)
+  const prodDocs = await Product.find({ _id: { $in: myItems.map((i) => i.product) } }).select('sourceProduct').lean();
+  const srcIds = prodDocs.map((p) => p.sourceProduct).filter(Boolean);
+  const srcDocs = srcIds.length ? await Product.find({ _id: { $in: srcIds } }).select('price').lean() : [];
+  const srcPrice = Object.fromEntries(srcDocs.map((s) => [String(s._id), s.price]));
+  const prodToSrc = Object.fromEntries(prodDocs.map((p) => [String(p._id), p.sourceProduct ? String(p.sourceProduct) : '']));
+
+  let supplierCost = 0;
+  for (const it of myItems) {
+    const sid = prodToSrc[String(it.product)];
+    const unitCost = sid && srcPrice[sid] > 0 && srcPrice[sid] < it.price ? srcPrice[sid] : round2(it.price * 0.6);
+    supplierCost += unitCost * it.qty;
+  }
+  supplierCost = round2(Math.min(supplierCost, round2(orderRevenue * 0.85)));
+  const profit = round2(orderRevenue - supplierCost);
+
+  // 1. Wallet must cover the order's product price; deduct supplier cost atomically
   const debited = await User.findOneAndUpdate(
-    { _id: sellerId, balance: { $gte: orderAmount } },
-    { $inc: { balance: -orderAmount } },
+    { _id: sellerId, balance: { $gte: orderRevenue } },
+    { $inc: { balance: -supplierCost } },
     { new: true }
   );
-  if (!debited) return { insufficient: true, required: orderAmount };
+  if (!debited) return { insufficient: true, required: orderRevenue };
 
+  // 2. Claim the pending order atomically
   const claimed = await Order.findOneAndUpdate(
     { _id: orderId, 'items.seller': sellerId, status: 'pending', credited: false },
     { $set: { status: 'paid', credited: true }, $push: { statusHistory: { status: 'paid', at: new Date() } } },
     { new: true }
   );
   if (!claimed) {
-    // Another request already confirmed it — refund the deduction
-    await User.updateOne({ _id: sellerId }, { $inc: { balance: orderAmount } });
+    await User.updateOne({ _id: sellerId }, { $inc: { balance: supplierCost } });
     return { notFound: true };
   }
 
-  await Transaction.create({
-    user: sellerId,
-    type: 'order_payment',
-    method: 'order',
-    amount: orderAmount,
-    details: { orderId: claimed.orderNumber },
-    note: 'Order ' + claimed.orderNumber,
-    status: 'approved',
-    reviewedAt: new Date(),
-  });
+  // 3. Credit sale revenue (+profit net on balance) & increment seller today/total metrics
+  const updatedUser = await User.findOneAndUpdate(
+    { _id: sellerId },
+    {
+      $inc: {
+        balance: orderRevenue,
+        'metrics.todaySales': 1,
+        'metrics.totalSales': 1,
+        'metrics.todayProfit': profit,
+        'metrics.totalProfit': profit,
+      },
+    },
+    { new: true }
+  ).select('balance metrics').lean();
 
+  // 4. Record cost payment + sale payout (sale transaction drives the 30-day revenue chart)
+  const now = new Date();
+  await Transaction.insertMany([
+    {
+      user: sellerId,
+      type: 'order_payment',
+      method: 'order',
+      amount: supplierCost,
+      details: { orderId: claimed.orderNumber },
+      note: 'Product cost · ' + claimed.orderNumber,
+      status: 'approved',
+      reviewedAt: now,
+      createdAt: now,
+    },
+    {
+      user: sellerId,
+      type: 'sale',
+      method: 'order',
+      amount: orderRevenue,
+      details: { orderId: claimed.orderNumber },
+      note: 'Sale · ' + claimed.orderNumber,
+      status: 'approved',
+      reviewedAt: now,
+      createdAt: now,
+    },
+  ]);
+
+  // 5. Update storefront product sales & stock
   for (const i of claimed.items) {
     await Product.updateOne({ _id: i.product }, { $inc: claimed.stockReserved ? { sales: i.qty } : { sales: i.qty, stock: -i.qty } });
   }
-  return { ok: true, orderNumber: claimed.orderNumber, paidAmount: orderAmount, balance: debited.balance };
+  return {
+    ok: true,
+    orderNumber: claimed.orderNumber,
+    paidAmount: orderRevenue,
+    costPaid: supplierCost,
+    profit,
+    balance: updatedUser?.balance ?? debited.balance,
+    metrics: updatedUser?.metrics,
+  };
 }
 
 // POST /api/seller/orders/confirm-all  (approve & confirm all pending orders using wallet balance)
@@ -322,12 +368,16 @@ router.post('/orders/confirm-all', async (req, res) => {
   const pending = await Order.find({ 'items.seller': req.user._id, status: 'pending', credited: false }).select('_id').limit(100).lean();
   let confirmed = 0;
   let totalPaid = 0;
+  let totalCost = 0;
+  let totalProfit = 0;
   let hitInsufficient = false;
   for (const o of pending) {
     const r = await confirmOrderFromWallet(o._id, req.user._id);
     if (r.ok) {
       confirmed++;
-      totalPaid = Math.round((totalPaid + r.paidAmount) * 100) / 100;
+      totalPaid = round2(totalPaid + r.paidAmount);
+      totalCost = round2(totalCost + r.costPaid);
+      totalProfit = round2(totalProfit + r.profit);
     } else if (r.insufficient) {
       hitInsufficient = true;
       break;
@@ -337,7 +387,15 @@ router.post('/orders/confirm-all', async (req, res) => {
     return res.status(400).json({ message: 'Insufficient balance', insufficient: true });
   }
   const u = await User.findById(req.user._id).select('balance').lean();
-  res.json({ ok: true, confirmed, paidAmount: totalPaid, balance: u?.balance ?? req.user.balance, stoppedInsufficient: hitInsufficient });
+  res.json({
+    ok: true,
+    confirmed,
+    paidAmount: totalPaid,
+    costPaid: totalCost,
+    profit: totalProfit,
+    balance: u?.balance ?? req.user.balance,
+    stoppedInsufficient: hitInsufficient,
+  });
 });
 
 // POST /api/seller/orders/:id/confirm  (approve & confirm one pending order using wallet balance)

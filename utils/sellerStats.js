@@ -25,24 +25,28 @@ async function computeSellerStats(user, { listings } = {}) {
   since30.setUTCDate(since30.getUTCDate() - 29);
 
   const profitExpr = { $ifNull: ['$details.profit', { $multiply: ['$amount', 0.25] }] };
+  const orderKeyExpr = { $ifNull: ['$details.orderId', '$_id'] };
 
   const [totals, today, daily, money, prods] = await Promise.all([
     Transaction.aggregate([
       { $match: { user: sellerId, status: 'approved', type: 'sale' } },
-      { $group: { _id: null, n: { $sum: 1 }, amount: { $sum: '$amount' }, profit: { $sum: profitExpr } } },
+      { $group: { _id: orderKeyExpr, amount: { $first: '$amount' }, profit: { $first: profitExpr } } },
+      { $group: { _id: null, n: { $sum: 1 }, amount: { $sum: '$amount' }, profit: { $sum: '$profit' } } },
     ]),
     Transaction.aggregate([
       { $match: { user: sellerId, status: 'approved', type: 'sale', createdAt: { $gte: todayStart } } },
-      { $group: { _id: null, n: { $sum: 1 }, amount: { $sum: '$amount' }, profit: { $sum: profitExpr } } },
+      { $group: { _id: orderKeyExpr, amount: { $first: '$amount' }, profit: { $first: profitExpr } } },
+      { $group: { _id: null, n: { $sum: 1 }, amount: { $sum: '$amount' }, profit: { $sum: '$profit' } } },
     ]),
     Transaction.aggregate([
       { $match: { user: sellerId, status: 'approved', type: 'sale', createdAt: { $gte: since30 } } },
+      { $group: { _id: orderKeyExpr, createdAt: { $first: '$createdAt' }, amount: { $first: '$amount' }, profit: { $first: profitExpr } } },
       {
         $group: {
           _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'UTC' } },
           n: { $sum: 1 },
           amount: { $sum: '$amount' },
-          profit: { $sum: profitExpr },
+          profit: { $sum: '$profit' },
         },
       },
     ]),

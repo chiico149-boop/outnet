@@ -14,11 +14,8 @@
   let categories = await TOF.loadCategories();
   const main = $('#dash-main');
 
-  const isJames = String(me.email || '').toLowerCase() === 'james2112@gmail.com';
-  const demoBadge = (style = '') => (isJames ? '' : `<span class="pill warning" style="${style}">DEMO · Practice Mode</span>`);
-
   function renderWho() {
-    $('#who').innerHTML = `${avatar(me)}<div><strong style="display:block;line-height:1.2">${esc(me.shopName || me.name)}</strong><span class="hint">${esc(me.email)}</span>${isJames ? '' : `<div style="margin-top:6px">${demoBadge('font-size:.7rem')}</div>`}</div>`;
+    $('#who').innerHTML = `${avatar(me)}<div><strong style="display:block;line-height:1.2">${esc(me.shopName || me.name)}</strong><span class="hint">${esc(me.email)}</span></div>`;
     $('#view-store').href = '/seller?id=' + me._id;
   }
   renderWho();
@@ -54,7 +51,7 @@
       main.innerHTML = `
         ${qs('welcome') ? '<div class="alert success">🎉 Welcome to THE OUT FIT! Start by choosing products from our catalog or adding your own listing.</div>' : ''}
         ${warn}
-        <div class="flex between wrap"><div><h1>Hello, ${esc(me.name.split(' ')[0])} ${demoBadge('vertical-align:middle;margin-left:8px;font-size:.75rem')}</h1><p class="text-2 mb-0">Here's what's happening with your shop.</p></div>
+        <div class="flex between wrap"><div><h1>Hello, ${esc(me.name.split(' ')[0])}</h1><p class="text-2 mb-0">Here's what's happening with your shop.</p></div>
           <div class="flex wrap"><button class="btn btn-gold" id="ov-add">${I.plus} Add listing</button><button class="btn" id="ov-choose">Choose products</button></div></div>
         <div class="stat-grid">
           <div class="stat highlight"><span>Balance</span><strong>${money(s.balance)}</strong></div>

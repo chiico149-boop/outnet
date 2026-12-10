@@ -217,7 +217,9 @@
                 markRowConfirmed(b);
                 loader.update(`Confirming ${Math.min(i + 2, total)} of ${total}…`, `Confirmed ${confirmed} of ${total}`);
               } catch (err) {
-                if (/insufficient/i.test(err.message)) {
+                if (/already confirmed/i.test(err.message)) {
+                  markRowConfirmed(b);
+                } else if (/insufficient/i.test(err.message)) {
                   stoppedInsufficient = true;
                 }
               }
@@ -362,8 +364,14 @@
           refresh();
         } catch (e) {
           loader.close();
-          toast(e.message, 'error');
-          b.disabled = false;
+          if (/already confirmed/i.test(e.message)) {
+            markRowConfirmed(b);
+            toast('Order was already confirmed', 'info');
+            refresh();
+          } else {
+            toast(e.message, 'error');
+            b.disabled = false;
+          }
         }
       };
     });

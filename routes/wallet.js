@@ -40,8 +40,13 @@ router.get('/', async (req, res) => {
     costByOrder[k] = (costByOrder[k] || 0) + c.amount;
   });
   const orderEarnings = sales.map((s) => {
-    const cost = Math.round((costByOrder[s.details?.orderId || ''] || 0) * 100) / 100;
-    return { _id: s._id, createdAt: s.createdAt, orderId: s.details?.orderId || '', revenue: s.amount, cost, profit: Math.round((s.amount - cost) * 100) / 100 };
+    const cost = s.details?.cost !== undefined
+      ? Math.round(s.details.cost * 100) / 100
+      : Math.round((costByOrder[s.details?.orderId || ''] || s.amount * 0.75) * 100) / 100;
+    const profit = s.details?.profit !== undefined
+      ? Math.round(s.details.profit * 100) / 100
+      : Math.round((s.amount - cost) * 100) / 100;
+    return { _id: s._id, createdAt: s.createdAt, orderId: s.details?.orderId || '', revenue: s.amount, cost, profit };
   });
   res.set('Cache-Control', 'no-store');
   res.json({

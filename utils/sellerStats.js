@@ -24,22 +24,25 @@ async function computeSellerStats(user, { listings } = {}) {
   const since30 = new Date(todayStart);
   since30.setUTCDate(since30.getUTCDate() - 29);
 
+  const profitExpr = { $ifNull: ['$details.profit', { $multiply: ['$amount', 0.25] }] };
+
   const [totals, today, daily, money, prods] = await Promise.all([
     Transaction.aggregate([
-      { $match: { user: sellerId, status: 'approved', type: { $in: ['sale', 'order_payment'] } } },
-      { $group: { _id: '$type', n: { $sum: 1 }, amount: { $sum: '$amount' } } },
+      { $match: { user: sellerId, status: 'approved', type: 'sale' } },
+      { $group: { _id: null, n: { $sum: 1 }, amount: { $sum: '$amount' }, profit: { $sum: profitExpr } } },
     ]),
     Transaction.aggregate([
-      { $match: { user: sellerId, status: 'approved', type: { $in: ['sale', 'order_payment'] }, createdAt: { $gte: todayStart } } },
-      { $group: { _id: '$type', n: { $sum: 1 }, amount: { $sum: '$amount' } } },
+      { $match: { user: sellerId, status: 'approved', type: 'sale', createdAt: { $gte: todayStart } } },
+      { $group: { _id: null, n: { $sum: 1 }, amount: { $sum: '$amount' }, profit: { $sum: profitExpr } } },
     ]),
     Transaction.aggregate([
-      { $match: { user: sellerId, status: 'approved', type: { $in: ['sale', 'order_payment'] }, createdAt: { $gte: since30 } } },
+      { $match: { user: sellerId, status: 'approved', type: 'sale', createdAt: { $gte: since30 } } },
       {
         $group: {
-          _id: { day: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'UTC' } }, type: '$type' },
+          _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: 'UTC' } },
           n: { $sum: 1 },
           amount: { $sum: '$amount' },
+          profit: { $sum: profitExpr },
         },
       },
     ]),
@@ -50,11 +53,8 @@ async function computeSellerStats(user, { listings } = {}) {
     listings ? Promise.resolve(listings) : Product.find({ seller: sellerId, isCatalog: false }).select('sales numReviews status stock rating').lean(),
   ]);
 
-  const pick = (rows, type) => rows.find((r) => r._id === type) || { n: 0, amount: 0 };
-  const saleAll = pick(totals, 'sale');
-  const costAll = pick(totals, 'order_payment');
-  const saleToday = pick(today, 'sale');
-  const costToday = pick(today, 'order_payment');
+  const saleAll = totals[0] || { n: 0, amount: 0, profit: 0 };
+  const saleToday = today[0] || { n: 0, amount: 0, profit: 0 };
 
   // 30-day chart (UTC days, oldest -> newest)
   const buckets = new Map();
@@ -62,19 +62,16 @@ async function computeSellerStats(user, { listings } = {}) {
     const d = new Date(since30);
     d.setUTCDate(since30.getUTCDate() + i);
     const key = utcDayKey(d);
-    buckets.set(key, { date: key, amount: 0, orders: 0, cost: 0, profit: 0 });
+    buckets.set(key, { date: key, amount: 0, orders: 0, profit: 0 });
   }
   for (const r of daily) {
-    const b = buckets.get(r._id.day);
+    const b = buckets.get(r._id);
     if (!b) continue;
-    if (r._id.type === 'sale') {
-      b.amount = round2(b.amount + r.amount);
-      b.orders += r.n;
-    } else {
-      b.cost = round2(b.cost + r.amount);
-    }
+    b.amount = round2(b.amount + r.amount);
+    b.orders += r.n;
+    b.profit = round2(b.profit + r.profit);
   }
-  const chart = [...buckets.values()].map((b) => ({ ...b, profit: round2(b.amount - b.cost) }));
+  const chart = [...buckets.values()];
 
   const m = user.metrics || {};
   const todayOverride = m.todayDate === utcDayKey();
@@ -87,12 +84,12 @@ async function computeSellerStats(user, { listings } = {}) {
   return {
     balance: round2(user.balance),
     todaySales: saleToday.n + (todayOverride ? m.todaySales || 0 : 0),
-    todayProfit: round2(saleToday.amount - costToday.amount + (todayOverride ? m.todayProfit || 0 : 0)),
+    todayProfit: round2(saleToday.profit + (todayOverride ? m.todayProfit || 0 : 0)),
     todayRevenue: round2(saleToday.amount),
     totalSales: hasBaseline ? (m.totalSales || 0) + saleAll.n : Math.max(listingSales, saleAll.n),
-    totalProfit: round2((m.totalProfit || 0) + saleAll.amount - costAll.amount),
+    totalProfit: round2((m.totalProfit || 0) + saleAll.profit),
     trackedRevenue: round2(saleAll.amount),
-    trackedCost: round2(costAll.amount),
+    trackedCost: round2(saleAll.amount - saleAll.profit),
     followers: m.followers || 0,
     chart,
     revenue30: round2(chart.reduce((a, b) => a + b.amount, 0)),

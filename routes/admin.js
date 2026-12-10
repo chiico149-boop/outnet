@@ -293,34 +293,62 @@ router.get('/orders', async (req, res) => {
 });
 
 // POST /api/admin/orders/:id/status { status }
-// Marking an order "paid" credits each seller's balance with their items' total (once).
+// Marking an order "paid" (Step 2 after seller confirms) credits each seller's balance with their sale payout & profit (once).
 router.post('/orders/:id/status', async (req, res) => {
   const { status } = req.body;
-  if (!['pending', 'paid', 'shipped', 'delivered', 'cancelled'].includes(status)) return res.status(400).json({ message: 'Invalid status' });
+  if (!['pending', 'confirmed', 'paid', 'shipped', 'delivered', 'cancelled'].includes(status)) return res.status(400).json({ message: 'Invalid status' });
   if (!isId(req.params.id)) return res.status(404).json({ message: 'Not found' });
   const order = await Order.findById(req.params.id);
   if (!order) return res.status(404).json({ message: 'Order not found' });
 
+  const wasConfirmed = !!order.sellerConfirmed;
   const changed = order.status !== status;
   order.status = status;
   if (changed) order.statusHistory.push({ status, at: new Date() });
+
   if (['paid', 'shipped', 'delivered'].includes(status) && !order.credited) {
     const perSeller = {};
     order.items.forEach((i) => {
-      perSeller[i.seller] = (perSeller[i.seller] || 0) + i.price * i.qty;
+      const sid = String(i.seller);
+      if (!perSeller[sid]) perSeller[sid] = { revenue: 0, items: [] };
+      perSeller[sid].revenue += i.price * i.qty;
+      perSeller[sid].items.push(i);
     });
-    for (const [sellerId, amt] of Object.entries(perSeller)) {
-      const amount = money(amt);
-      await User.updateOne({ _id: sellerId }, { $inc: { balance: amount } });
+    const now = new Date();
+    for (const [sellerId, info] of Object.entries(perSeller)) {
+      const revenue = money(info.revenue);
+      let cost = wasConfirmed && order.sellerCostPaid > 0 ? money(order.sellerCostPaid) : money(revenue * 0.75);
+      cost = money(Math.min(money(revenue * 0.8), Math.max(cost, money(revenue * 0.7))));
+      const profit = money(revenue - cost);
+
+      if (wasConfirmed) {
+        // Seller already paid supplier cost when confirming; now release full sale payout (+cost + profit)
+        await User.updateOne({ _id: sellerId }, { $inc: { balance: revenue } });
+      } else {
+        // Admin marked paid directly without prior seller confirmation: credit profit & record cost+sale
+        await User.updateOne({ _id: sellerId }, { $inc: { balance: profit } });
+        await Transaction.create({
+          user: sellerId,
+          type: 'order_payment',
+          method: 'order',
+          amount: cost,
+          details: { orderId: order.orderNumber },
+          note: 'Product cost · ' + order.orderNumber,
+          status: 'approved',
+          reviewedAt: now,
+          createdAt: now,
+        });
+      }
       await Transaction.create({
         user: sellerId,
         type: 'sale',
         method: 'order',
-        amount,
-        details: { orderId: order.orderNumber },
-        note: 'Sale ' + order.orderNumber,
+        amount: revenue,
+        details: { orderId: order.orderNumber, cost, profit },
+        note: 'Sale · ' + order.orderNumber,
         status: 'approved',
-        reviewedAt: new Date(),
+        reviewedAt: now,
+        createdAt: now,
       });
     }
     // Stock is already reserved at checkout for new orders; only legacy orders still decrement it here
@@ -329,10 +357,20 @@ router.post('/orders/:id/status', async (req, res) => {
     }
     order.credited = true;
   }
-  // Cancelled before being paid out: give the reserved stock back (once)
-  if (status === 'cancelled' && order.stockReserved && !order.stockRestored) {
-    for (const i of order.items) await Product.updateOne({ _id: i.product }, { $inc: { stock: i.qty } });
-    order.stockRestored = true;
+
+  // Cancelled before being paid out: refund seller's held supplier cost & restore reserved stock (once)
+  if (status === 'cancelled' && !order.credited) {
+    if (wasConfirmed && order.sellerCostPaid > 0) {
+      const firstSeller = order.items[0]?.seller;
+      if (firstSeller) {
+        await User.updateOne({ _id: firstSeller }, { $inc: { balance: money(order.sellerCostPaid) } });
+      }
+      order.sellerCostPaid = 0;
+    }
+    if (order.stockReserved && !order.stockRestored) {
+      for (const i of order.items) await Product.updateOne({ _id: i.product }, { $inc: { stock: i.qty } });
+      order.stockRestored = true;
+    }
   }
   await order.save();
   if (changed) {

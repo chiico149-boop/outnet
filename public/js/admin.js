@@ -4,7 +4,7 @@
   $$('[data-i]').forEach((el) => (el.innerHTML = I[el.dataset.i] || ''));
   const main = $('#admin-main');
 
-  const PILL = { pending: 'warning', approved: 'success', rejected: 'danger', active: 'success', blocked: 'danger', hidden: 'neutral', paid: 'success', shipped: 'info', delivered: 'success', cancelled: 'danger' };
+  const PILL = { pending: 'warning', confirmed: 'info', approved: 'success', rejected: 'danger', active: 'success', blocked: 'danger', hidden: 'neutral', paid: 'success', shipped: 'info', delivered: 'success', cancelled: 'danger' };
   const pill = (s) => `<span class="pill ${PILL[s] || 'neutral'}">${esc(s)}</span>`;
   const TX = { deposit: 'Deposit', withdraw: 'Withdrawal', admin_credit: 'Admin deposit', admin_debit: 'Admin debit', sale: 'Sale' };
   const txDetails = (t) => {
@@ -131,16 +131,21 @@
       const min = currentSim.minOrders || 20;
       const max = currentSim.maxOrders || 50;
       modal('Order simulation — ' + esc(name), `
-        <p class="text-2">Automatically send <strong>20 to 50</strong> different customer orders to this seller every <strong>24 hours</strong>. The seller can approve and confirm each order to receive the payment balance.</p>
+        <p class="text-2">Choose how many orders to send to this seller (exact number like <strong>3</strong>, or a range like <strong>20–50</strong> every 24h).</p>
         <div class="card mb-2" style="padding:14px;background:var(--bg-2)">
           <div class="flex between wrap"><span>Status: ${active ? '<span class="pill success">Running (every 24h)</span>' : '<span class="pill neutral">Stopped</span>'}</span>
           <span class="hint">Sent so far: <strong>${currentSim.totalOrders || 0}</strong> orders (${currentSim.totalBatches || 0} batches)</span></div>
           ${currentSim.nextRunAt && active ? `<div class="hint mt-1">Next 24h update: ${dateTime(currentSim.nextRunAt)}</div>` : ''}
         </div>
         <form id="sim-form">
+          <div class="flex wrap mb-2" style="gap:8px">
+            <button type="button" class="btn btn-sm" data-preset="3,3">3 orders</button>
+            <button type="button" class="btn btn-sm" data-preset="10,10">10 orders</button>
+            <button type="button" class="btn btn-sm" data-preset="20,50">20–50 orders</button>
+          </div>
           <div class="grid-2">
-            <div class="field"><label for="sim-min">Min orders / 24h</label><input class="input" type="number" id="sim-min" min="1" max="100" value="${min}" required></div>
-            <div class="field"><label for="sim-max">Max orders / 24h</label><input class="input" type="number" id="sim-max" min="1" max="100" value="${max}" required></div>
+            <div class="field"><label for="sim-min">Min orders (or exact)</label><input class="input" type="number" id="sim-min" min="1" max="100" value="${min}" required></div>
+            <div class="field"><label for="sim-max">Max orders</label><input class="input" type="number" id="sim-max" min="1" max="100" value="${max}" required></div>
           </div>
           <div class="flex wrap">
             ${active
@@ -148,7 +153,18 @@
               : `<button type="submit" class="btn btn-success grow" id="sim-start">Run simulation now (24h loop)</button>`}
           </div>
         </form>`, { onOpen: (m, close) => {
-          const vals = () => ({ minOrders: m.querySelector('#sim-min').value, maxOrders: m.querySelector('#sim-max').value });
+          m.querySelectorAll('[data-preset]').forEach((b) => {
+            b.onclick = () => {
+              const [a, z] = b.dataset.preset.split(',');
+              m.querySelector('#sim-min').value = a;
+              m.querySelector('#sim-max').value = z;
+            };
+          });
+          const vals = () => {
+            const lo = Number(m.querySelector('#sim-min').value) || 1;
+            const hi = Math.max(lo, Number(m.querySelector('#sim-max').value) || lo);
+            return { minOrders: lo, maxOrders: hi };
+          };
           if (m.querySelector('#sim-form')) {
             m.querySelector('#sim-form').onsubmit = async (e) => {
               e.preventDefault();
@@ -410,18 +426,26 @@
     async orders() {
       const orders = await api('/api/admin/orders');
       main.innerHTML = `
-        <h1>Orders</h1><p class="text-2">Mark an order as <strong>paid</strong> once payment is verified — each seller's balance is credited automatically.</p>
-        <div class="table-wrap"><table><thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Items</th><th>Payment</th><th>Total</th><th>Status</th></tr></thead><tbody>
+        <h1>Orders</h1><p class="text-2">Sellers confirm orders first (<strong>confirmed</strong>). Click <strong>Confirm Payment</strong> (or set status to <strong>paid</strong>) to release the sale payout &amp; profit to the seller's balance.</p>
+        <div class="table-wrap"><table><thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Items</th><th>Payment</th><th>Total</th><th>Status &amp; Action</th></tr></thead><tbody>
         ${orders.map((o) => `<tr><td><strong>${esc(o.orderNumber)}</strong></td><td>${dateTime(o.createdAt)}</td>
           <td>${esc(o.buyer.name)}<div class="hint">${esc(o.buyer.email)}<br>${esc([o.buyer.address, o.buyer.city, o.buyer.country].filter(Boolean).join(', '))}</div></td>
           <td>${o.items.map((i) => `${esc(i.title)} ×${i.qty}<div class="hint">${esc(i.seller?.shopName || '')}</div>`).join('')}</td>
           <td>${esc(o.paymentMethod.toUpperCase())}<div class="hint" style="max-width:200px;word-break:break-all">${esc(o.paymentRef || '')}</div></td>
           <td><strong>${money(o.total)}</strong></td>
-          <td><select class="input" data-ord="${o._id}" style="min-width:130px;padding:8px 36px 8px 12px">${['pending', 'paid', 'shipped', 'delivered', 'cancelled'].map((s) => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}</select></td></tr>`).join('') ||
+          <td><div class="actions" style="flex-wrap:wrap;gap:6px">
+            ${o.status === 'confirmed' ? `<button class="btn btn-sm btn-success" data-pay-ord="${o._id}">Confirm Payment</button>` : ''}
+            <select class="input" data-ord="${o._id}" style="min-width:130px;padding:8px 36px 8px 12px">${['pending', 'confirmed', 'paid', 'shipped', 'delivered', 'cancelled'].map((s) => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}</select>
+          </div></td></tr>`).join('') ||
           '<tr><td colspan="7" class="center muted" style="padding:30px">No orders yet</td></tr>'}
         </tbody></table></div>`;
+      $$('[data-pay-ord]', main).forEach((b) => (b.onclick = async () => {
+        b.disabled = true; b.textContent = 'Confirming…';
+        try { await api(`/api/admin/orders/${b.dataset.payOrd}/status`, { method: 'POST', body: { status: 'paid' } }); toast('Payment confirmed — seller balance credited!', 'success'); tabs.orders(); }
+        catch (e) { toast(e.message, 'error'); b.disabled = false; b.textContent = 'Confirm Payment'; }
+      }));
       $$('[data-ord]', main).forEach((s) => (s.onchange = async () => {
-        try { await api(`/api/admin/orders/${s.dataset.ord}/status`, { method: 'POST', body: { status: s.value } }); toast('Order updated', 'success'); }
+        try { await api(`/api/admin/orders/${s.dataset.ord}/status`, { method: 'POST', body: { status: s.value } }); toast('Order updated', 'success'); tabs.orders(); }
         catch (e) { toast(e.message, 'error'); }
       }));
     },
@@ -448,14 +472,19 @@
       const list = await api('/api/admin/sim');
       main.innerHTML = `
         <h1>Order simulation</h1>
-        <p class="text-2">Choose any seller account to send <strong>20–50</strong> different orders every <strong>24 hours</strong>. You can start or stop it any time. When running, the seller can approve &amp; confirm orders to get paid into their balance.</p>
+        <p class="text-2">Choose any seller account and how many orders to send (exact count like <strong>3</strong>, or a range like <strong>20–50</strong> every 24h). You can start or stop it any time.</p>
         <form class="card mb-3" id="sim-pick-form">
           <h3 style="margin-top:0">Start simulation for a seller</h3>
           <div class="grid-3">
             <div class="field" style="grid-column:span 1"><label>Choose seller account</label>
               <select class="input" id="sp-seller" required>${list.map((s) => `<option value="${s._id}">${esc(s.shopName || s.name)} (${esc(s.email)})</option>`).join('')}</select></div>
-            <div class="field"><label>Min orders / 24h</label><input class="input" type="number" id="sp-min" min="1" max="100" value="20" required></div>
-            <div class="field"><label>Max orders / 24h</label><input class="input" type="number" id="sp-max" min="1" max="100" value="50" required></div>
+            <div class="field"><label>Min orders (or exact)</label><input class="input" type="number" id="sp-min" min="1" max="100" value="20" required></div>
+            <div class="field"><label>Max orders</label><input class="input" type="number" id="sp-max" min="1" max="100" value="50" required></div>
+          </div>
+          <div class="flex wrap mb-2" style="gap:8px">
+            <button type="button" class="btn btn-sm" data-sp-preset="3,3">3 orders only</button>
+            <button type="button" class="btn btn-sm" data-sp-preset="10,10">10 orders only</button>
+            <button type="button" class="btn btn-sm" data-sp-preset="20,50">20–50 orders</button>
           </div>
           <button class="btn btn-gold" id="sp-go">Run order simulation</button>
         </form>
@@ -463,30 +492,39 @@
         <div class="table-wrap mt-2"><table><thead><tr><th>Seller</th><th>Status</th><th>Range / 24h</th><th>Orders sent</th><th>Next 24h update</th><th>Actions</th></tr></thead><tbody>
         ${list.map((s) => {
           const on = !!s.sim?.active;
+          const sMin = s.sim?.minOrders || 20;
+          const sMax = s.sim?.maxOrders || 50;
           return `<tr>
             <td><strong>${esc(s.shopName || s.name)}</strong><div class="hint">${esc(s.email)}</div></td>
             <td>${on ? '<span class="pill success">Running</span>' : '<span class="pill neutral">Stopped</span>'}</td>
-            <td>${s.sim?.minOrders || 20} – ${s.sim?.maxOrders || 50}</td>
+            <td>${sMin === sMax ? `${sMin} exact` : `${sMin} – ${sMax}`}</td>
             <td>${s.sim?.totalOrders || 0} <span class="hint">(${s.sim?.totalBatches || 0} batches)</span></td>
             <td>${on && s.sim?.nextRunAt ? dateTime(s.sim.nextRunAt) : '—'}</td>
             <td><div class="actions">
               ${on
                 ? `<button class="btn btn-sm btn-danger" data-sstop="${s._id}">Stop</button><button class="btn btn-sm btn-gold" data-snow="${s._id}">Send batch now</button>`
-                : `<button class="btn btn-sm btn-success" data-sstart="${s._id}">Run</button>`}
+                : `<button class="btn btn-sm btn-success" data-sstart="${s._id}" data-min="${sMin}" data-max="${sMax}">Run</button>`}
             </div></td></tr>`;
         }).join('') || '<tr><td colspan="6" class="center muted" style="padding:30px">No sellers yet</td></tr>'}
         </tbody></table></div>`;
+      $$('[data-sp-preset]', main).forEach((b) => (b.onclick = () => {
+        const [a, z] = b.dataset.spPreset.split(',');
+        $('#sp-min').value = a;
+        $('#sp-max').value = z;
+      }));
       $('#sim-pick-form').onsubmit = async (e) => {
         e.preventDefault();
         const b = $('#sp-go'); b.disabled = true; b.textContent = 'Starting…';
         try {
-          const r = await api(`/api/admin/sellers/${$('#sp-seller').value}/sim/start`, { method: 'POST', body: { minOrders: $('#sp-min').value, maxOrders: $('#sp-max').value } });
+          const lo = Number($('#sp-min').value) || 1;
+          const hi = Math.max(lo, Number($('#sp-max').value) || lo);
+          const r = await api(`/api/admin/sellers/${$('#sp-seller').value}/sim/start`, { method: 'POST', body: { minOrders: lo, maxOrders: hi } });
           toast(r.message, 'success'); tabs.sim();
         } catch (err) { toast(err.message, 'error'); b.disabled = false; b.textContent = 'Run order simulation'; }
       };
       $$('[data-sstart]', main).forEach((b) => (b.onclick = async () => {
         b.disabled = true;
-        try { const r = await api(`/api/admin/sellers/${b.dataset.sstart}/sim/start`, { method: 'POST', body: { minOrders: 20, maxOrders: 50 } }); toast(r.message, 'success'); tabs.sim(); }
+        try { const r = await api(`/api/admin/sellers/${b.dataset.sstart}/sim/start`, { method: 'POST', body: { minOrders: Number(b.dataset.min) || 20, maxOrders: Number(b.dataset.max) || 50 } }); toast(r.message, 'success'); tabs.sim(); }
         catch (err) { toast(err.message, 'error'); b.disabled = false; }
       }));
       $$('[data-sstop]', main).forEach((b) => (b.onclick = async () => {

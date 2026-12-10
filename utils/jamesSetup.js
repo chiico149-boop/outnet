@@ -60,7 +60,7 @@ async function ensureListingsAndReviews(jamesId) {
         add.map((c, i) => ({
           title: c.title,
           description: c.description,
-          price: round2(c.price * 1.75),
+          price: round2(c.price * 1.35),
           images: c.images,
           category: c.category,
           seller: jamesId,
@@ -98,7 +98,9 @@ async function unitCosts(listings) {
   const out = {};
   for (const p of listings) {
     const sp = p.sourceProduct ? srcPrice[String(p.sourceProduct)] : 0;
-    out[String(p._id)] = sp > 0 && sp < p.price ? Math.min(sp, round2(p.price * 0.85)) : round2(p.price * 0.6);
+    const minCost = round2(p.price * 0.7);
+    const maxCost = round2(p.price * 0.8);
+    out[String(p._id)] = sp > 0 && sp < p.price ? Math.min(maxCost, Math.max(minCost, sp)) : round2(p.price * 0.75);
   }
   return out;
 }
@@ -171,10 +173,10 @@ async function populateJamesActivity(jamesId) {
       buyer: { name: `${f} ${l}`, email, phone: `+1 555 ${randInt(100, 999)} ${randInt(1000, 9999)}`, address: `${randInt(10, 890)} Main St`, city, zip: String(randInt(10000, 99999)), country },
       subtotal: revenue, discount: 0, shipping: revenue >= 150 ? 0 : 9.9, total: round2(revenue + (revenue >= 150 ? 0 : 9.9)),
       paymentMethod: method, paymentRef: method === 'paypal' ? `PayPal ${email}` : 'USDT TRC20',
-      status, statusHistory: history, credited: true, simulated: true, createdAt: placed, updatedAt: t,
+      status, statusHistory: history, credited: true, sellerConfirmed: true, sellerCostPaid: cost, simulated: true, createdAt: placed, updatedAt: t,
     });
     txs.push({ user: jamesId, type: 'order_payment', method: 'order', amount: cost, details: { orderId: orderNumber }, note: 'Product cost · ' + orderNumber, status: 'approved', reviewedAt: t, createdAt: t });
-    txs.push({ user: jamesId, type: 'sale', method: 'order', amount: revenue, details: { orderId: orderNumber }, note: 'Sale · ' + orderNumber, status: 'approved', reviewedAt: t, createdAt: t });
+    txs.push({ user: jamesId, type: 'sale', method: 'order', amount: revenue, details: { orderId: orderNumber, cost, profit: round2(revenue - cost) }, note: 'Sale · ' + orderNumber, status: 'approved', reviewedAt: t, createdAt: t });
   });
 
   await Order.insertMany(orders);

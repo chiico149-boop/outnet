@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 
-const ORDER_STATUSES = ['pending', 'paid', 'shipped', 'delivered', 'cancelled'];
+const ORDER_STATUSES = ['pending', 'confirmed', 'paid', 'shipped', 'delivered', 'cancelled'];
 
 const orderSchema = new mongoose.Schema(
   {
@@ -38,6 +38,8 @@ const orderSchema = new mongoose.Schema(
     status: { type: String, enum: ORDER_STATUSES, default: 'pending' },
     statusHistory: [{ _id: false, status: { type: String, enum: ORDER_STATUSES }, at: { type: Date, default: Date.now } }],
     credited: { type: Boolean, default: false },
+    sellerConfirmed: { type: Boolean, default: false },
+    sellerCostPaid: { type: Number, default: 0 },
     // Stock is reserved (decremented) at checkout and restored once if the order is cancelled
     stockReserved: { type: Boolean, default: false },
     stockRestored: { type: Boolean, default: false },

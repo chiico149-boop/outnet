@@ -222,8 +222,9 @@ router.post('/catalog/:id/choose', async (req, res) => {
 
 const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
 
-// Helper: verify wallet >= order price, pay supplier cost, credit sale revenue (+profit net),
-// update today/total sales & profit, 30-day chart, and store product sales.
+// Helper: Step 1 of order flow (Seller confirms order).
+// Verifies wallet >= order price, deducts supplier cost (70-80% of sale price -> 20-30% profit),
+// and marks order 'confirmed' (awaiting admin payment confirmation before sale payout + profit is credited).
 async function confirmOrderFromWallet(orderId, sellerId) {
   const existing = await Order.findOne({ _id: orderId, 'items.seller': sellerId, status: 'pending', credited: false }).lean();
   if (!existing) return { notFound: true };
@@ -231,7 +232,7 @@ async function confirmOrderFromWallet(orderId, sellerId) {
   const myItems = existing.items.filter((i) => String(i.seller) === String(sellerId));
   const orderRevenue = round2(myItems.reduce((a, i) => a + i.price * i.qty, 0));
 
-  // Look up supplier cost from linked catalog products (fallback: 60% of selling price)
+  // Look up supplier cost from linked catalog products (clamped so profit is 20%-30%, default 25%)
   const prodDocs = await Product.find({ _id: { $in: myItems.map((i) => i.product) } }).select('sourceProduct').lean();
   const srcIds = prodDocs.map((p) => p.sourceProduct).filter(Boolean);
   const srcDocs = srcIds.length ? await Product.find({ _id: { $in: srcIds } }).select('price').lean() : [];
@@ -241,11 +242,15 @@ async function confirmOrderFromWallet(orderId, sellerId) {
   let supplierCost = 0;
   for (const it of myItems) {
     const sid = prodToSrc[String(it.product)];
-    const unitCost = sid && srcPrice[sid] > 0 && srcPrice[sid] < it.price ? srcPrice[sid] : round2(it.price * 0.6);
+    const minUnit = round2(it.price * 0.7);
+    const maxUnit = round2(it.price * 0.8);
+    const unitCost = sid && srcPrice[sid] > 0 && srcPrice[sid] < it.price
+      ? Math.min(maxUnit, Math.max(srcPrice[sid], minUnit))
+      : round2(it.price * 0.75);
     supplierCost += unitCost * it.qty;
   }
-  supplierCost = round2(Math.min(supplierCost, round2(orderRevenue * 0.85)));
-  const profit = round2(orderRevenue - supplierCost);
+  supplierCost = round2(Math.min(round2(orderRevenue * 0.8), Math.max(supplierCost, round2(orderRevenue * 0.7))));
+  const expectedProfit = round2(orderRevenue - supplierCost);
 
   // 1. Wallet must cover the order's product price; deduct supplier cost atomically
   const debited = await User.findOneAndUpdate(
@@ -255,10 +260,13 @@ async function confirmOrderFromWallet(orderId, sellerId) {
   );
   if (!debited) return { insufficient: true, required: orderRevenue };
 
-  // 2. Claim the pending order atomically
+  // 2. Claim the pending order atomically as 'confirmed' (awaiting admin payment confirmation)
   const claimed = await Order.findOneAndUpdate(
     { _id: orderId, 'items.seller': sellerId, status: 'pending', credited: false },
-    { $set: { status: 'paid', credited: true }, $push: { statusHistory: { status: 'paid', at: new Date() } } },
+    {
+      $set: { status: 'confirmed', sellerConfirmed: true, sellerCostPaid: supplierCost },
+      $push: { statusHistory: { status: 'confirmed', at: new Date() } },
+    },
     { new: true }
   );
   if (!claimed) {
@@ -266,63 +274,37 @@ async function confirmOrderFromWallet(orderId, sellerId) {
     return { notFound: true };
   }
 
-  // 3. Credit sale revenue -> net effect on balance = +profit.
-  //    Today/total sales & profit and the 30-day chart are computed from the two ledger entries below.
-  const updatedUser = await User.findOneAndUpdate(
-    { _id: sellerId },
-    { $inc: { balance: orderRevenue } },
-    { new: true }
-  ).select('balance metrics').lean();
-
-  // 4. Record cost payment + sale payout (sale transaction drives the 30-day revenue chart)
+  // 3. Record product cost payment (sale payout + profit will be credited when admin confirms payment)
   const now = new Date();
-  await Transaction.insertMany([
-    {
-      user: sellerId,
-      type: 'order_payment',
-      method: 'order',
-      amount: supplierCost,
-      details: { orderId: claimed.orderNumber },
-      note: 'Product cost · ' + claimed.orderNumber,
-      status: 'approved',
-      reviewedAt: now,
-      createdAt: now,
-    },
-    {
-      user: sellerId,
-      type: 'sale',
-      method: 'order',
-      amount: orderRevenue,
-      details: { orderId: claimed.orderNumber },
-      note: 'Sale · ' + claimed.orderNumber,
-      status: 'approved',
-      reviewedAt: now,
-      createdAt: now,
-    },
-  ]);
+  await Transaction.create({
+    user: sellerId,
+    type: 'order_payment',
+    method: 'order',
+    amount: supplierCost,
+    details: { orderId: claimed.orderNumber },
+    note: 'Product cost · ' + claimed.orderNumber,
+    status: 'approved',
+    reviewedAt: now,
+    createdAt: now,
+  });
 
-  // 5. Update storefront product sales & stock
-  for (const i of claimed.items) {
-    await Product.updateOne({ _id: i.product }, { $inc: claimed.stockReserved ? { sales: i.qty } : { sales: i.qty, stock: -i.qty } });
-  }
   return {
     ok: true,
     orderNumber: claimed.orderNumber,
     paidAmount: orderRevenue,
     costPaid: supplierCost,
-    profit,
-    balance: updatedUser?.balance ?? debited.balance,
-    metrics: updatedUser?.metrics,
+    expectedProfit,
+    balance: debited.balance,
   };
 }
 
-// POST /api/seller/orders/confirm-all  (approve & confirm all pending orders using wallet balance)
+// POST /api/seller/orders/confirm-all  (approve & confirm pending orders that fit within wallet balance)
 router.post('/orders/confirm-all', async (req, res) => {
   const pending = await Order.find({ 'items.seller': req.user._id, status: 'pending', credited: false }).select('_id').limit(100).lean();
   let confirmed = 0;
   let totalPaid = 0;
   let totalCost = 0;
-  let totalProfit = 0;
+  let totalExpectedProfit = 0;
   let hitInsufficient = false;
   for (const o of pending) {
     const r = await confirmOrderFromWallet(o._id, req.user._id);
@@ -330,10 +312,10 @@ router.post('/orders/confirm-all', async (req, res) => {
       confirmed++;
       totalPaid = round2(totalPaid + r.paidAmount);
       totalCost = round2(totalCost + r.costPaid);
-      totalProfit = round2(totalProfit + r.profit);
+      totalExpectedProfit = round2(totalExpectedProfit + r.expectedProfit);
     } else if (r.insufficient) {
       hitInsufficient = true;
-      break;
+      continue;
     }
   }
   if (confirmed === 0 && hitInsufficient) {
@@ -345,7 +327,7 @@ router.post('/orders/confirm-all', async (req, res) => {
     confirmed,
     paidAmount: totalPaid,
     costPaid: totalCost,
-    profit: totalProfit,
+    expectedProfit: totalExpectedProfit,
     balance: u?.balance ?? req.user.balance,
     stoppedInsufficient: hitInsufficient,
   });

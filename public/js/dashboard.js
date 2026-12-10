@@ -15,15 +15,15 @@
   const main = $('#dash-main');
 
   function renderWho() {
-    $('#who').innerHTML = `${avatar(me)}<div><strong style="display:block;line-height:1.2">${esc(me.shopName || me.name)}</strong><span class="hint">${esc(me.email)}</span></div>`;
+    $('#who').innerHTML = `${avatar(me)}<div><strong style="display:block;line-height:1.2">${esc(me.shopName || me.name)}</strong><span class="hint">${esc(me.email)}</span><div style="margin-top:6px"><span class="pill warning" style="font-size:.7rem">DEMO · Practice Mode</span></div></div>`;
     $('#view-store').href = '/seller?id=' + me._id;
   }
   renderWho();
 
-  const STATUS_PILL = { pending: 'warning', approved: 'success', rejected: 'danger', paid: 'success', shipped: 'info', delivered: 'success', cancelled: 'danger', active: 'success', hidden: 'neutral' };
+  const STATUS_PILL = { pending: 'warning', confirmed: 'info', approved: 'success', rejected: 'danger', paid: 'success', shipped: 'info', delivered: 'success', cancelled: 'danger', active: 'success', hidden: 'neutral' };
   const pill = (s) => `<span class="pill ${STATUS_PILL[s] || 'neutral'}">${esc(STATUS_LABEL[s] || s)}</span>`;
   const TX_LABEL = { deposit: 'Deposit', withdraw: 'Withdrawal', adjustment: 'Adjustment', admin_credit: 'Deposit', admin_debit: 'Adjustment', sale: 'Sale', order_payment: 'Order payment' };
-  const STATUS_LABEL = { approved: 'done', paid: 'paid' };
+  const STATUS_LABEL = { approved: 'done', paid: 'paid', confirmed: 'awaiting payment' };
   const txDetails = (t) => {
     const d = t.details || {};
     if (t.method === 'deposit') return t.type === 'adjustment' ? 'Balance adjustment' : 'Deposit done';
@@ -51,7 +51,7 @@
       main.innerHTML = `
         ${qs('welcome') ? '<div class="alert success">🎉 Welcome to THE OUT FIT! Start by choosing products from our catalog or adding your own listing.</div>' : ''}
         ${warn}
-        <div class="flex between wrap"><div><h1>Hello, ${esc(me.name.split(' ')[0])}</h1><p class="text-2 mb-0">Here's what's happening with your shop.</p></div>
+        <div class="flex between wrap"><div><h1>Hello, ${esc(me.name.split(' ')[0])} <span class="pill warning" style="vertical-align:middle;margin-left:8px;font-size:.75rem">DEMO · Practice Mode</span></h1><p class="text-2 mb-0">Here's what's happening with your shop.</p></div>
           <div class="flex wrap"><button class="btn btn-gold" id="ov-add">${I.plus} Add listing</button><button class="btn" id="ov-choose">Choose products</button></div></div>
         <div class="stat-grid">
           <div class="stat highlight"><span>Balance</span><strong>${money(s.balance)}</strong></div>
@@ -125,7 +125,7 @@
         <div class="catalog-grid" id="catalog-grid"></div>`;
       const draw = (list) => {
         $('#catalog-grid').innerHTML = list.map((p) => {
-          const suggested = Math.round(p.price * 1.6 * 100) / 100;
+          const suggested = Math.round(p.price * 1.35 * 100) / 100;
           return `<div class="catalog-item">
             <img src="${esc(p.images[0])}" alt="${esc(p.title)}" loading="lazy">
             <div class="body">
@@ -152,7 +152,6 @@
           <div class="stat highlight"><span>Available balance</span><strong>${money(w.balance)}</strong></div>
           <div class="stat"><span>Total sales profit</span><strong>${money(w.totalProfit || 0)}</strong></div>
           <div class="stat"><span>Today sales profit</span><strong>${money(w.todayProfit || 0)}</strong></div>
-          <div class="stat"><span>Total deposited</span><strong>${money(w.totalDeposited || 0)}</strong></div>
           <div class="stat"><span>Total withdrawn</span><strong>${money(w.totalWithdrawn || 0)}</strong>${w.withdrawCount ? `<span class="hint">${w.withdrawCount} withdrawals</span>` : ''}</div>
           <div class="stat"><span>Pending withdrawals</span><strong>${money(w.pendingWithdrawals)}</strong></div>
         </div>
@@ -188,7 +187,7 @@
       const pending = s.orders.filter((o) => o.status === 'pending').length;
       main.innerHTML = `
         <div class="flex between wrap">
-          <div><h1>Orders</h1><p class="text-2">Approve and confirm orders. The order total is paid from your wallet balance.</p></div>
+          <div><h1>Orders</h1><p class="text-2">Approve and confirm orders using your wallet balance. Profit is credited once admin confirms payment.</p></div>
           ${pending ? `<button class="btn btn-gold" id="ord-confirm-all">Approve &amp; Confirm All (${pending})</button>` : ''}
         </div>
         ${ordersTable(s.orders)}`;
@@ -197,16 +196,20 @@
         $('#ord-confirm-all').onclick = async () => {
           const btn = $('#ord-confirm-all');
           btn.disabled = true;
-          btn.textContent = 'Confirming…';
+          const loader = showLoadingWindow('Confirming orders…', 'Checking your wallet balance and submitting orders to supplier.');
+          const started = Date.now();
           try {
             const r = await api('/api/seller/orders/confirm-all', { method: 'POST' });
-            toast(`${r.confirmed} order(s) confirmed! Cost ${money(r.costPaid)} · +${money(r.profit)} profit added to balance${r.stoppedInsufficient ? ' (stopped: insufficient balance)' : ''}`, r.stoppedInsufficient ? 'warning' : 'success');
+            const elapsed = Date.now() - started;
+            if (elapsed < 450) await new Promise((res) => setTimeout(res, 450 - elapsed));
+            loader.close();
+            toast(`${r.confirmed} order(s) confirmed! Cost ${money(r.costPaid)} deducted · Awaiting admin payment confirmation.${r.stoppedInsufficient ? ' (Some orders skipped: insufficient balance)' : ''}`, r.stoppedInsufficient ? 'warning' : 'success');
             me = (await api('/api/auth/me')).user;
             tabs.orders();
           } catch (e) {
+            loader.close();
             toast(e.message, 'error');
             btn.disabled = false;
-            btn.textContent = `Approve & Confirm All (${pending})`;
           }
         };
       }
@@ -261,6 +264,20 @@
     },
   };
 
+  function showLoadingWindow(title, subtitle) {
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal" style="max-width:360px;text-align:center;padding:30px 24px">
+      <div style="margin:0 auto 14px;width:42px;height:42px">
+        <svg viewBox="0 0 40 40" width="42" height="42" style="color:var(--gold)"><circle cx="20" cy="20" r="16" fill="none" stroke="currentColor" stroke-width="3.5" stroke-opacity="0.2"/><path d="M36 20a16 16 0 0 0-16-16" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><animateTransform attributeName="transform" type="rotate" from="0 20 20" to="360 20 20" dur="0.75s" repeatCount="indefinite"/></path></svg>
+      </div>
+      <h3 style="margin:0 0 6px">${esc(title)}</h3>
+      <p class="text-2 mb-0" style="font-size:.9rem">${esc(subtitle || 'Please wait…')}</p>
+    </div>`;
+    document.body.appendChild(bg);
+    return { close: () => bg.remove() };
+  }
+
   function ordersTable(orders) {
     return `<div class="table-wrap"><table>
       <thead><tr><th>Order</th><th>Date</th><th>Customer</th><th>Items</th><th>Amount</th><th>Status</th><th>Action</th></tr></thead>
@@ -268,23 +285,33 @@
         <td>${esc(o.buyer.name)}<div class="hint">${esc([o.buyer.city, o.buyer.country].filter(Boolean).join(', '))}</div></td>
         <td>${o.items.map((i) => `${esc(i.title)} ×${i.qty}${i.size ? ' (' + esc(i.size) + ')' : ''}`).join('<br>')}</td>
         <td><strong>${money(o.amount)}</strong></td><td>${pill(o.status)}</td>
-        <td>${o.status === 'pending' ? `<button class="btn btn-sm btn-gold" data-confirm-ord="${o._id}">Approve &amp; Confirm</button>` : o.status === 'cancelled' ? '<span class="hint">Cancelled</span>' : '<span class="hint" style="color:var(--success)">✓ Confirmed</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="center muted" style="padding:30px">No orders yet</td></tr>'}</tbody></table></div>`;
+        <td>${o.status === 'pending'
+          ? `<button class="btn btn-sm btn-gold" data-confirm-ord="${o._id}">Approve &amp; Confirm</button>`
+          : o.status === 'confirmed'
+            ? '<span class="hint" style="color:var(--gold)">⏳ Awaiting admin payment</span>'
+            : o.status === 'cancelled'
+              ? '<span class="hint">Cancelled</span>'
+              : '<span class="hint" style="color:var(--success)">✓ Paid</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="center muted" style="padding:30px">No orders yet</td></tr>'}</tbody></table></div>`;
   }
 
   function bindOrderConfirm(refresh) {
     $$('[data-confirm-ord]', main).forEach((b) => {
       b.onclick = async () => {
         b.disabled = true;
-        b.textContent = 'Confirming…';
+        const loader = showLoadingWindow('Confirming order…', 'Verifying balance and processing order.');
+        const started = Date.now();
         try {
           const r = await api(`/api/seller/orders/${b.dataset.confirmOrd}/confirm`, { method: 'POST' });
-          toast(`Order ${r.orderNumber} confirmed! Cost ${money(r.costPaid)} · +${money(r.profit)} profit added to balance`, 'success');
+          const elapsed = Date.now() - started;
+          if (elapsed < 450) await new Promise((res) => setTimeout(res, 450 - elapsed));
+          loader.close();
+          toast(`Order ${r.orderNumber} confirmed! Cost ${money(r.costPaid)} deducted · Awaiting admin payment confirmation.`, 'success');
           me = (await api('/api/auth/me')).user;
           refresh();
         } catch (e) {
+          loader.close();
           toast(e.message, 'error');
           b.disabled = false;
-          b.textContent = 'Approve & Confirm';
         }
       };
     });

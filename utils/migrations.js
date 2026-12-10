@@ -123,7 +123,7 @@ async function addExtras() {
   return Object.keys(out).length ? out : { done: true };
 }
 
-const JAMES_VERSION = 'james-seller-v5';
+const JAMES_VERSION = 'james-seller-v6';
 
 async function ensureJamesSeller() {
   const Meta = require('../models/Meta');

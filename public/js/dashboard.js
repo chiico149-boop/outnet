@@ -14,6 +14,15 @@
   let categories = await TOF.loadCategories();
   const main = $('#dash-main');
 
+  const isJames = String(me.email || '').toLowerCase() === 'james2112@gmail.com';
+  const demoBadge = (style = '') => (isJames ? '' : `<span class="pill warning" style="${style}">DEMO · Practice Mode</span>`);
+
+  function renderWho() {
+    $('#who').innerHTML = `${avatar(me)}<div><strong style="display:block;line-height:1.2">${esc(me.shopName || me.name)}</strong><span class="hint">${esc(me.email)}</span>${isJames ? '' : `<div style="margin-top:6px">${demoBadge('font-size:.7rem')}</div>`}</div>`;
+    $('#view-store').href = '/seller?id=' + me._id;
+  }
+  renderWho();
+
   const STATUS_PILL = { pending: 'warning', confirmed: 'info', approved: 'success', rejected: 'danger', paid: 'success', shipped: 'info', delivered: 'success', cancelled: 'danger', active: 'success', hidden: 'neutral' };
   const pill = (s) => `<span class="pill ${STATUS_PILL[s] || 'neutral'}">${esc(STATUS_LABEL[s] || s)}</span>`;
   const TX_LABEL = { deposit: 'Deposit', withdraw: 'Withdrawal', adjustment: 'Adjustment', admin_credit: 'Deposit', admin_debit: 'Adjustment', sale: 'Sale', order_payment: 'Order payment' };
@@ -45,7 +54,7 @@
       main.innerHTML = `
         ${qs('welcome') ? '<div class="alert success">🎉 Welcome to THE OUT FIT! Start by choosing products from our catalog or adding your own listing.</div>' : ''}
         ${warn}
-        
+        <div class="flex between wrap"><div><h1>Hello, ${esc(me.name.split(' ')[0])} ${demoBadge('vertical-align:middle;margin-left:8px;font-size:.75rem')}</h1><p class="text-2 mb-0">Here's what's happening with your shop.</p></div>
           <div class="flex wrap"><button class="btn btn-gold" id="ov-add">${I.plus} Add listing</button><button class="btn" id="ov-choose">Choose products</button></div></div>
         <div class="stat-grid">
           <div class="stat highlight"><span>Balance</span><strong>${money(s.balance)}</strong></div>
@@ -189,15 +198,40 @@
       if ($('#ord-confirm-all')) {
         $('#ord-confirm-all').onclick = async () => {
           const btn = $('#ord-confirm-all');
+          const pendingButtons = [...$$('[data-confirm-ord]', main)];
+          const total = pendingButtons.length;
+          if (!total) return;
           btn.disabled = true;
-          const loader = showLoadingWindow('Confirming orders…', 'Checking your wallet balance and submitting orders to supplier.');
-          const started = Date.now();
+          const loader = showLoadingWindow(`Confirming 1 of ${total}…`, 'Confirmed 0 of ' + total);
+          let confirmed = 0;
+          let totalCost = 0;
+          let stoppedInsufficient = false;
           try {
-            const r = await api('/api/seller/orders/confirm-all', { method: 'POST' });
-            const elapsed = Date.now() - started;
-            if (elapsed < 450) await new Promise((res) => setTimeout(res, 450 - elapsed));
+            for (let i = 0; i < total; i++) {
+              const b = pendingButtons[i];
+              loader.update(`Confirming ${i + 1} of ${total}…`, `Confirmed ${confirmed} of ${total}`);
+              try {
+                const r = await api(`/api/seller/orders/${b.dataset.confirmOrd}/confirm`, { method: 'POST' });
+                confirmed++;
+                totalCost += Number(r.costPaid || 0);
+                markRowConfirmed(b);
+                loader.update(`Confirming ${Math.min(i + 2, total)} of ${total}…`, `Confirmed ${confirmed} of ${total}`);
+              } catch (err) {
+                if (/insufficient/i.test(err.message)) {
+                  stoppedInsufficient = true;
+                }
+              }
+            }
+            if (confirmed === 0 && stoppedInsufficient) {
+              loader.close();
+              toast('Insufficient balance', 'error');
+              btn.disabled = false;
+              return;
+            }
+            loader.done('Done!', `Confirmed ${confirmed} of ${total} order(s)`);
+            await new Promise((res) => setTimeout(res, 900));
             loader.close();
-            toast(`${r.confirmed} order(s) confirmed! Cost ${money(r.costPaid)} deducted · Awaiting admin payment confirmation.${r.stoppedInsufficient ? ' (Some orders skipped: insufficient balance)' : ''}`, r.stoppedInsufficient ? 'warning' : 'success');
+            toast(`Done! ${confirmed} of ${total} order(s) confirmed · Cost ${money(totalCost)} deducted${stoppedInsufficient ? ' (some skipped: insufficient balance)' : ''}`, stoppedInsufficient ? 'warning' : 'success');
             me = (await api('/api/auth/me')).user;
             tabs.orders();
           } catch (e) {
@@ -262,14 +296,35 @@
     const bg = document.createElement('div');
     bg.className = 'modal-bg';
     bg.innerHTML = `<div class="modal" style="max-width:360px;text-align:center;padding:30px 24px">
-      <div style="margin:0 auto 14px;width:42px;height:42px">
+      <div id="lw-icon" style="margin:0 auto 14px;width:42px;height:42px">
         <svg viewBox="0 0 40 40" width="42" height="42" style="color:var(--gold)"><circle cx="20" cy="20" r="16" fill="none" stroke="currentColor" stroke-width="3.5" stroke-opacity="0.2"/><path d="M36 20a16 16 0 0 0-16-16" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><animateTransform attributeName="transform" type="rotate" from="0 20 20" to="360 20 20" dur="0.75s" repeatCount="indefinite"/></path></svg>
       </div>
-      <h3 style="margin:0 0 6px">${esc(title)}</h3>
-      <p class="text-2 mb-0" style="font-size:.9rem">${esc(subtitle || 'Please wait…')}</p>
+      <h3 id="lw-title" style="margin:0 0 6px">${esc(title)}</h3>
+      <p id="lw-sub" class="text-2 mb-0" style="font-size:.9rem">${esc(subtitle || 'Please wait…')}</p>
     </div>`;
     document.body.appendChild(bg);
-    return { close: () => bg.remove() };
+    return {
+      update(t, s) {
+        const tEl = bg.querySelector('#lw-title');
+        const sEl = bg.querySelector('#lw-sub');
+        if (tEl) tEl.textContent = t;
+        if (sEl && s !== undefined) sEl.textContent = s;
+      },
+      done(t, s) {
+        const icon = bg.querySelector('#lw-icon');
+        if (icon) icon.innerHTML = `<svg viewBox="0 0 40 40" width="42" height="42" style="color:var(--success)"><circle cx="20" cy="20" r="18" fill="none" stroke="currentColor" stroke-width="3"/><path d="M12 20.5l5.5 5.5L28.5 14" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+        this.update(t, s);
+      },
+      close: () => bg.remove(),
+    };
+  }
+
+  function markRowConfirmed(btn) {
+    const tr = btn.closest('tr');
+    if (!tr) return;
+    const tds = tr.querySelectorAll('td');
+    if (tds[5]) tds[5].innerHTML = pill('confirmed');
+    if (tds[6]) tds[6].innerHTML = '<span class="hint" style="color:var(--gold)">⏳ Awaiting admin payment</span>';
   }
 
   function ordersTable(orders) {
@@ -297,9 +352,12 @@
         try {
           const r = await api(`/api/seller/orders/${b.dataset.confirmOrd}/confirm`, { method: 'POST' });
           const elapsed = Date.now() - started;
-          if (elapsed < 450) await new Promise((res) => setTimeout(res, 450 - elapsed));
+          if (elapsed < 400) await new Promise((res) => setTimeout(res, 400 - elapsed));
+          markRowConfirmed(b);
+          loader.done('Done!', `Order ${r.orderNumber} confirmed`);
+          await new Promise((res) => setTimeout(res, 650));
           loader.close();
-          toast(`Order ${r.orderNumber} confirmed! Cost ${money(r.costPaid)} deducted · Awaiting admin payment confirmation.`, 'success');
+          toast(`Done! Order ${r.orderNumber} confirmed · Cost ${money(r.costPaid)} deducted`, 'success');
           me = (await api('/api/auth/me')).user;
           refresh();
         } catch (e) {

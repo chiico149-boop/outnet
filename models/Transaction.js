@@ -5,7 +5,7 @@ const transactionSchema = new mongoose.Schema(
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     type: {
       type: String,
-      enum: ['deposit', 'withdraw', 'admin_credit', 'admin_debit', 'sale'],
+      enum: ['deposit', 'withdraw', 'admin_credit', 'admin_debit', 'sale', 'order_payment'],
       required: true,
     },
     method: { type: String, enum: ['card', 'paypal', 'usdt', 'admin', 'order'], required: true },

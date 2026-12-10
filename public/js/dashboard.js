@@ -22,7 +22,7 @@
 
   const STATUS_PILL = { pending: 'warning', approved: 'success', rejected: 'danger', paid: 'success', shipped: 'info', delivered: 'success', cancelled: 'danger', active: 'success', hidden: 'neutral' };
   const pill = (s) => `<span class="pill ${STATUS_PILL[s] || 'neutral'}">${esc(STATUS_LABEL[s] || s)}</span>`;
-  const TX_LABEL = { deposit: 'Deposit', withdraw: 'Withdrawal', adjustment: 'Adjustment', admin_credit: 'Deposit', admin_debit: 'Adjustment', sale: 'Sale' };
+  const TX_LABEL = { deposit: 'Deposit', withdraw: 'Withdrawal', adjustment: 'Adjustment', admin_credit: 'Deposit', admin_debit: 'Adjustment', sale: 'Sale', order_payment: 'Order payment' };
   const STATUS_LABEL = { approved: 'done', paid: 'paid' };
   const txDetails = (t) => {
     const d = t.details || {};
@@ -180,7 +180,7 @@
       const pending = s.orders.filter((o) => o.status === 'pending').length;
       main.innerHTML = `
         <div class="flex between wrap">
-          <div><h1>Orders</h1><p class="text-2">Approve and confirm orders to receive the payment into your balance.</p></div>
+          <div><h1>Orders</h1><p class="text-2">Approve and confirm orders. The order total is paid from your wallet balance.</p></div>
           ${pending ? `<button class="btn btn-gold" id="ord-confirm-all">Approve &amp; Confirm All (${pending})</button>` : ''}
         </div>
         ${ordersTable(s.orders)}`;
@@ -192,12 +192,13 @@
           btn.textContent = 'Confirming…';
           try {
             const r = await api('/api/seller/orders/confirm-all', { method: 'POST' });
-            toast(`${r.confirmed} order(s) confirmed! +${money(r.creditedAmount)} added to your balance`, 'success');
+            toast(`${r.confirmed} order(s) confirmed! ${money(r.paidAmount)} paid from your wallet${r.stoppedInsufficient ? ' (stopped: insufficient balance)' : ''}`, r.stoppedInsufficient ? 'warning' : 'success');
             me = (await api('/api/auth/me')).user;
             tabs.orders();
           } catch (e) {
             toast(e.message, 'error');
             btn.disabled = false;
+            btn.textContent = `Approve & Confirm All (${pending})`;
           }
         };
       }
@@ -259,7 +260,7 @@
         <td>${esc(o.buyer.name)}<div class="hint">${esc([o.buyer.city, o.buyer.country].filter(Boolean).join(', '))}</div></td>
         <td>${o.items.map((i) => `${esc(i.title)} ×${i.qty}${i.size ? ' (' + esc(i.size) + ')' : ''}`).join('<br>')}</td>
         <td><strong>${money(o.amount)}</strong></td><td>${pill(o.status)}</td>
-        <td>${o.status === 'pending' ? `<button class="btn btn-sm btn-gold" data-confirm-ord="${o._id}">Approve &amp; Confirm</button>` : o.status === 'cancelled' ? '<span class="hint">Cancelled</span>' : '<span class="hint" style="color:var(--success)">✓ Credited</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="center muted" style="padding:30px">No orders yet</td></tr>'}</tbody></table></div>`;
+        <td>${o.status === 'pending' ? `<button class="btn btn-sm btn-gold" data-confirm-ord="${o._id}">Approve &amp; Confirm</button>` : o.status === 'cancelled' ? '<span class="hint">Cancelled</span>' : '<span class="hint" style="color:var(--success)">✓ Confirmed</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="center muted" style="padding:30px">No orders yet</td></tr>'}</tbody></table></div>`;
   }
 
   function bindOrderConfirm(refresh) {
@@ -269,7 +270,7 @@
         b.textContent = 'Confirming…';
         try {
           const r = await api(`/api/seller/orders/${b.dataset.confirmOrd}/confirm`, { method: 'POST' });
-          toast(`Order ${r.orderNumber} confirmed! +${money(r.creditedAmount)} added to your balance`, 'success');
+          toast(`Order ${r.orderNumber} confirmed! ${money(r.paidAmount)} paid from your wallet`, 'success');
           me = (await api('/api/auth/me')).user;
           refresh();
         } catch (e) {

@@ -270,64 +270,83 @@ router.post('/catalog/:id/choose', async (req, res) => {
   res.status(201).json(listing);
 });
 
-// Helper: atomically confirm a pending order and credit each seller's balance
-async function creditAndConfirmOrder(orderId, sellerId) {
-  const order = await Order.findOneAndUpdate(
+// Helper: pay order price from seller's wallet balance first, then atomically confirm the order
+async function confirmOrderFromWallet(orderId, sellerId) {
+  const existing = await Order.findOne({ _id: orderId, 'items.seller': sellerId, status: 'pending', credited: false }).lean();
+  if (!existing) return { notFound: true };
+
+  const orderAmount = Math.round(
+    existing.items
+      .filter((i) => String(i.seller) === String(sellerId))
+      .reduce((a, i) => a + i.price * i.qty, 0) * 100
+  ) / 100;
+
+  // Deduct the order price from the seller's wallet balance (must have enough balance)
+  const debited = await User.findOneAndUpdate(
+    { _id: sellerId, balance: { $gte: orderAmount } },
+    { $inc: { balance: -orderAmount } },
+    { new: true }
+  );
+  if (!debited) return { insufficient: true, required: orderAmount };
+
+  const claimed = await Order.findOneAndUpdate(
     { _id: orderId, 'items.seller': sellerId, status: 'pending', credited: false },
     { $set: { status: 'paid', credited: true }, $push: { statusHistory: { status: 'paid', at: new Date() } } },
     { new: true }
   );
-  if (!order) return null;
+  if (!claimed) {
+    // Another request already confirmed it — refund the deduction
+    await User.updateOne({ _id: sellerId }, { $inc: { balance: orderAmount } });
+    return { notFound: true };
+  }
 
-  const perSeller = {};
-  order.items.forEach((i) => {
-    perSeller[i.seller] = (perSeller[i.seller] || 0) + i.price * i.qty;
+  await Transaction.create({
+    user: sellerId,
+    type: 'order_payment',
+    method: 'order',
+    amount: orderAmount,
+    details: { orderId: claimed.orderNumber },
+    note: 'Order ' + claimed.orderNumber,
+    status: 'approved',
+    reviewedAt: new Date(),
   });
-  let myCredit = 0;
-  for (const [sid, amt] of Object.entries(perSeller)) {
-    const amount = Math.round(amt * 100) / 100;
-    if (String(sid) === String(sellerId)) myCredit = amount;
-    await User.updateOne({ _id: sid }, { $inc: { balance: amount } });
-    await Transaction.create({
-      user: sid,
-      type: 'sale',
-      method: 'order',
-      amount,
-      details: { orderId: order.orderNumber },
-      note: 'Sale ' + order.orderNumber,
-      status: 'approved',
-      reviewedAt: new Date(),
-    });
+
+  for (const i of claimed.items) {
+    await Product.updateOne({ _id: i.product }, { $inc: claimed.stockReserved ? { sales: i.qty } : { sales: i.qty, stock: -i.qty } });
   }
-  for (const i of order.items) {
-    await Product.updateOne({ _id: i.product }, { $inc: order.stockReserved ? { sales: i.qty } : { sales: i.qty, stock: -i.qty } });
-  }
-  return { orderNumber: order.orderNumber, creditedAmount: myCredit };
+  return { ok: true, orderNumber: claimed.orderNumber, paidAmount: orderAmount, balance: debited.balance };
 }
 
-// POST /api/seller/orders/confirm-all  (approve & confirm all pending orders for this seller)
+// POST /api/seller/orders/confirm-all  (approve & confirm all pending orders using wallet balance)
 router.post('/orders/confirm-all', async (req, res) => {
   const pending = await Order.find({ 'items.seller': req.user._id, status: 'pending', credited: false }).select('_id').limit(100).lean();
   let confirmed = 0;
-  let totalCredit = 0;
+  let totalPaid = 0;
+  let hitInsufficient = false;
   for (const o of pending) {
-    const r = await creditAndConfirmOrder(o._id, req.user._id);
-    if (r) {
+    const r = await confirmOrderFromWallet(o._id, req.user._id);
+    if (r.ok) {
       confirmed++;
-      totalCredit = Math.round((totalCredit + r.creditedAmount) * 100) / 100;
+      totalPaid = Math.round((totalPaid + r.paidAmount) * 100) / 100;
+    } else if (r.insufficient) {
+      hitInsufficient = true;
+      break;
     }
   }
+  if (confirmed === 0 && hitInsufficient) {
+    return res.status(400).json({ message: 'Insufficient balance', insufficient: true });
+  }
   const u = await User.findById(req.user._id).select('balance').lean();
-  res.json({ ok: true, confirmed, creditedAmount: totalCredit, balance: u?.balance ?? req.user.balance });
+  res.json({ ok: true, confirmed, paidAmount: totalPaid, balance: u?.balance ?? req.user.balance, stoppedInsufficient: hitInsufficient });
 });
 
-// POST /api/seller/orders/:id/confirm  (approve & confirm one pending order and credit balance)
+// POST /api/seller/orders/:id/confirm  (approve & confirm one pending order using wallet balance)
 router.post('/orders/:id/confirm', async (req, res) => {
   if (!isId(req.params.id)) return res.status(404).json({ message: 'Order not found' });
-  const r = await creditAndConfirmOrder(req.params.id, req.user._id);
-  if (!r) return res.status(400).json({ message: 'Order is already confirmed or not found' });
-  const u = await User.findById(req.user._id).select('balance').lean();
-  res.json({ ok: true, ...r, balance: u?.balance ?? req.user.balance });
+  const r = await confirmOrderFromWallet(req.params.id, req.user._id);
+  if (r.insufficient) return res.status(400).json({ message: 'Insufficient balance', insufficient: true, required: r.required });
+  if (r.notFound) return res.status(400).json({ message: 'Order is already confirmed or not found' });
+  res.json(r);
 });
 
 module.exports = router;

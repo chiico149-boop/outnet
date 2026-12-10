@@ -22,6 +22,7 @@ const PLACES = [
   ['Brussels', 'Belgium'], ['Zurich', 'Switzerland'], ['Doha', 'Qatar'],
 ];
 const STREETS = ['Oak Ave', 'Rue Saint-Honoré', 'King St', 'Avenue Hassan II', 'Broadway', 'Via Roma', 'Park Lane', 'Gran Vía'];
+const EMAIL_DOMAINS = ['gmail.com', 'gmail.com', 'gmail.com', 'outlook.com', 'outlook.com', 'yahoo.com', 'icloud.com', 'hotmail.com'];
 
 const randInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -44,7 +45,7 @@ async function generateOrderBatch(sellerId, min = 20, max = 50) {
     const first = pick(FIRST_NAMES);
     const last = pick(LAST_NAMES);
     const [city, country] = pick(PLACES);
-    const email = `${first.toLowerCase()}.${last.toLowerCase().replace(/[^a-z]/g, '')}${randInt(10, 99)}@example.com`;
+    const email = `${first.toLowerCase()}.${last.toLowerCase().replace(/[^a-z]/g, '')}${randInt(10, 99)}@${pick(EMAIL_DOMAINS)}`;
     const numItems = Math.min(pool.length, randInt(1, 3));
     const chosen = [];
     const usedIds = new Set();

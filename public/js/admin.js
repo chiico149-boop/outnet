@@ -107,6 +107,7 @@
       const m0 = s.metrics || {};
       modal('Edit seller metrics — ' + esc(s.shopName || s.name), `
         <form id="metrics-form">
+          <p class="hint">Historical numbers <strong>before</strong> tracked orders. Confirmed orders are added on top automatically. "Today" values only apply for today.</p>
           <div class="grid-2">
             <div class="field"><label>Today total sales</label><input class="input" type="number" min="0" name="todaySales" value="${m0.todaySales || 0}" required></div>
             <div class="field"><label>Total sales (orders)</label><input class="input" type="number" min="0" name="totalSales" value="${m0.totalSales || 0}" required></div>
@@ -179,7 +180,7 @@
       try { await api('/api/admin/sellers/' + id, { method: 'DELETE' }); toast('Seller deleted', 'success'); reload(); } catch (e) { toast(e.message, 'error'); }
     },
     async view(id) {
-      const { seller: s, products, transactions } = await api('/api/admin/sellers/' + id);
+      const { seller: s, products, transactions, stats: st = {} } = await api('/api/admin/sellers/' + id);
       modal(esc(s.shopName || s.name), `
         <div class="flex" style="gap:18px;align-items:center">${avatar(s)}<div>
           <strong>${esc(s.name)}</strong> ${pill(s.status)} ${s.flagged ? '<span class="pill warning">flagged</span>' : ''}
@@ -189,11 +190,12 @@
           <div class="stat highlight"><span>Balance</span><strong>${money(s.balance)}</strong></div>
           <div class="stat"><span>Listings</span><strong>${products.length}</strong></div>
           <div class="stat"><span>Reports</span><strong>${s.reports.length}</strong></div>
-          <div class="stat"><span>Today sales</span><strong>${s.metrics?.todaySales || 0}</strong></div>
-          <div class="stat"><span>Total sales</span><strong>${s.metrics?.totalSales || 0}</strong></div>
-          <div class="stat"><span>Followers</span><strong>${s.metrics?.followers || 0}</strong></div>
-          <div class="stat"><span>Today profit</span><strong>${money(s.metrics?.todayProfit || 0)}</strong></div>
-          <div class="stat highlight"><span>Total profit</span><strong>${money(s.metrics?.totalProfit || 0)}</strong></div>
+          <div class="stat"><span>Today sales</span><strong>${(st.todaySales || 0).toLocaleString()}</strong></div>
+          <div class="stat"><span>Total sales</span><strong>${(st.totalSales || 0).toLocaleString()}</strong></div>
+          <div class="stat"><span>Followers</span><strong>${(st.followers || 0).toLocaleString()}</strong></div>
+          <div class="stat"><span>Today profit</span><strong>${money(st.todayProfit || 0)}</strong></div>
+          <div class="stat highlight"><span>Total profit</span><strong>${money(st.totalProfit || 0)}</strong></div>
+          <div class="stat"><span>Total withdrawn</span><strong>${money(st.totalWithdrawn || 0)}</strong></div>
         </div>
         <h4>Payment information</h4>
         <div class="table-wrap"><table><tbody>

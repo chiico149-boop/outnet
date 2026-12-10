@@ -177,6 +177,8 @@ router.get('/sellers/:id', async (req, res) => {
     .lean();
   const rated = products.filter((p) => p.numReviews > 0);
   const rating = rated.length ? rated.reduce((a, p) => a + p.rating, 0) / rated.length : 0;
+  const stats = await require('../utils/sellerStats').computeSellerStats(seller, { listings: products });
+  res.set('Cache-Control', 'no-store');
   res.json({
     seller: {
       _id: seller._id,
@@ -186,11 +188,11 @@ router.get('/sellers/:id', async (req, res) => {
       avatar: seller.avatar,
       country: seller.country,
       verified: !!seller.verified,
-      followers: seller.metrics?.followers || 0,
+      followers: stats.followers,
       createdAt: seller.createdAt,
       rating: Math.round(rating * 10) / 10,
       reviews: products.reduce((a, p) => a + p.numReviews, 0),
-      sales: seller.metrics?.totalSales || products.reduce((a, p) => a + p.sales, 0),
+      sales: stats.totalSales,
     },
     products,
   });

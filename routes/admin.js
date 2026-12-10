@@ -84,9 +84,10 @@ router.get('/sellers/:id', async (req, res) => {
   if (!seller) return res.status(404).json({ message: 'Not found' });
   const [products, transactions] = await Promise.all([
     Product.find({ seller: seller._id, isCatalog: false }).populate('category', 'name').sort({ createdAt: -1 }).lean(),
-    Transaction.find({ user: seller._id }).sort({ createdAt: -1 }).limit(100).lean(),
+    Transaction.find({ user: seller._id, type: { $nin: ['sale', 'order_payment'] } }).sort({ createdAt: -1 }).limit(100).lean(),
   ]);
-  res.json({ seller, products, transactions });
+  const stats = await require('../utils/sellerStats').computeSellerStats(seller, { listings: products });
+  res.json({ seller, products, transactions, stats });
 });
 
 // POST /api/admin/sellers/:id/credit  { amount, note }   (admin deposits money for seller)

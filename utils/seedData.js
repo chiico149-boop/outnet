@@ -292,7 +292,7 @@ async function seedDatabase({ wipe = true, quiet = false } = {}) {
     { user: luxe._id, type: 'withdraw', method: 'paypal', amount: 150, details: { paypalEmail: 'luxe@paypal.me' }, status: 'pending' },
     { user: stride._id, type: 'deposit', method: 'paypal', amount: 120, details: { paypalEmail: 'stride@paypal.me' }, status: 'approved', reviewedAt: daysAgo(3), createdAt: daysAgo(3) },
   ]);
-  if (james) await require('./jamesSetup').populateJamesActivity(james._id);
+  // James's full account history is built by the (locked, one-time) migration in utils/migrations.js
 
   // Sample public report
   urban.reports.push({ reason: 'Package arrived later than the estimated delivery date.', reporterName: 'Customer', reporterEmail: 'customer@example.com' });

@@ -5,6 +5,7 @@ const Transaction = require('../models/Transaction');
 const User = require('../models/User');
 const { requireSeller } = require('../middleware/auth');
 const { NETWORKS, validUsdtAddress, validEmail, depositAddresses, depositNetworks } = require('../utils/payments');
+const { computeSellerStats } = require('../utils/sellerStats');
 
 const router = express.Router();
 
@@ -24,20 +25,36 @@ function money(v) {
   return Number.isFinite(n) ? n : 0;
 }
 
-// GET /api/wallet
+// GET /api/wallet  -> balance, ledger totals, deposits/withdrawals history and order earnings
 router.get('/', async (req, res) => {
-  const txs = await Transaction.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(100).lean();
-  const pending = txs.filter((t) => t.status === 'pending');
-  const approved = txs.filter((t) => t.status === 'approved');
-  const totalIn = Math.round(approved.filter((t) => ['deposit', 'admin_credit', 'sale'].includes(t.type)).reduce((a, t) => a + t.amount, 0) * 100) / 100;
-  const totalWithdrawn = Math.round(approved.filter((t) => t.type === 'withdraw').reduce((a, t) => a + t.amount, 0) * 100) / 100;
+  const fresh = await User.findById(req.user._id).select('balance metrics').lean();
+  const [stats, moneyTxs, sales, costs] = await Promise.all([
+    computeSellerStats({ ...req.user.toObject(), ...fresh }),
+    Transaction.find({ user: req.user._id, type: { $nin: ['sale', 'order_payment'] } }).sort({ createdAt: -1 }).limit(100).lean(),
+    Transaction.find({ user: req.user._id, type: 'sale', status: 'approved' }).sort({ createdAt: -1 }).limit(60).lean(),
+    Transaction.find({ user: req.user._id, type: 'order_payment', status: 'approved' }).sort({ createdAt: -1 }).limit(120).lean(),
+  ]);
+  const costByOrder = {};
+  costs.forEach((c) => {
+    const k = c.details?.orderId || '';
+    costByOrder[k] = (costByOrder[k] || 0) + c.amount;
+  });
+  const orderEarnings = sales.map((s) => {
+    const cost = Math.round((costByOrder[s.details?.orderId || ''] || 0) * 100) / 100;
+    return { _id: s._id, createdAt: s.createdAt, orderId: s.details?.orderId || '', revenue: s.amount, cost, profit: Math.round((s.amount - cost) * 100) / 100 };
+  });
+  res.set('Cache-Control', 'no-store');
   res.json({
-    balance: req.user.balance,
-    totalIn,
-    totalWithdrawn,
-    pendingDeposits: pending.filter((t) => t.type === 'deposit').reduce((a, t) => a + t.amount, 0),
-    pendingWithdrawals: pending.filter((t) => t.type === 'withdraw').reduce((a, t) => a + t.amount, 0),
-    transactions: txs.map(maskTx),
+    balance: stats.balance,
+    totalDeposited: stats.totalDeposited,
+    totalWithdrawn: stats.totalWithdrawn,
+    withdrawCount: stats.withdrawCount,
+    totalProfit: stats.totalProfit,
+    todayProfit: stats.todayProfit,
+    pendingDeposits: stats.pendingDeposits,
+    pendingWithdrawals: stats.pendingWithdrawals,
+    transactions: moneyTxs.map(maskTx),
+    orderEarnings,
     depositAddresses: depositAddresses(),
     depositNetworks: depositNetworks(),
     paypalReceiver: process.env.PAYPAL_RECEIVER_EMAIL || '',

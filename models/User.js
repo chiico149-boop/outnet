@@ -57,6 +57,7 @@ const userSchema = new mongoose.Schema(
       todayProfit: { type: Number, default: 0, min: 0 },
       totalProfit: { type: Number, default: 0, min: 0 },
       followers: { type: Number, default: 0, min: 0 },
+      todayDate: { type: String, default: '' }, // UTC day the today* overrides apply to
     },
     lastLogin: Date,
   },

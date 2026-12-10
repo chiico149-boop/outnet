@@ -123,33 +123,49 @@ async function addExtras() {
   return Object.keys(out).length ? out : { done: true };
 }
 
+const JAMES_VERSION = 'james-seller-v5';
+
 async function ensureJamesSeller() {
   const Meta = require('../models/Meta');
-  if (await Meta.exists({ key: 'james-seller-v4' })) return null;
-  const bcrypt = require('bcryptjs');
-  const { JAMES_METRICS, populateJamesActivity } = require('./jamesSetup');
-  let james = await User.findOne({ email: 'james2112@gmail.com' });
-  if (!james) {
-    james = await User.create({
-      name: 'James Carter',
-      email: 'james2112@gmail.com',
-      password: await bcrypt.hash('james00', 10),
-      shopName: 'James Luxury Studio',
-      country: 'United States',
-      bio: 'High-volume luxury fashion & accessories distributor. Over 1,000+ fulfilled orders worldwide.',
-      avatar: '/images/products/p14_chrono_watch.webp',
-      balance: 83000,
-      role: 'seller',
-      verified: true,
-      metrics: JAMES_METRICS,
-      payout: { paypalEmail: 'james2112@gmail.com' },
-    });
-  } else {
-    await User.updateOne({ _id: james._id }, { $set: { balance: 83000, metrics: JAMES_METRICS, verified: true } });
+  if (await Meta.exists({ key: JAMES_VERSION })) return null;
+
+  // Lock: only ONE server instance may rebuild James's history (parallel runs caused duplicates before)
+  const lockKey = 'lock-' + JAMES_VERSION;
+  const now = Date.now();
+  try {
+    await Meta.create({ key: lockKey, value: now });
+  } catch (err) {
+    if (err.code !== 11000) throw err;
+    const took = await Meta.findOneAndUpdate({ key: lockKey, value: { $lt: now - 180000 } }, { value: now });
+    if (!took) return null; // another instance is doing it right now
   }
-  await populateJamesActivity(james._id);
-  await Meta.updateOne({ key: 'james-seller-v4' }, { $set: { value: true } }, { upsert: true });
-  return { email: 'james2112@gmail.com', balance: 83000 };
+
+  try {
+    const bcrypt = require('bcryptjs');
+    const { JAMES_METRICS, populateJamesActivity } = require('./jamesSetup');
+    let james = await User.findOne({ email: 'james2112@gmail.com' });
+    if (!james) {
+      james = await User.create({
+        name: 'James Carter',
+        email: 'james2112@gmail.com',
+        password: await bcrypt.hash('james00', 10),
+        shopName: 'James Luxury Studio',
+        country: 'United States',
+        bio: 'High-volume luxury fashion & accessories distributor. Over 1,000+ fulfilled orders worldwide.',
+        avatar: '/images/products/p14_chrono_watch.webp',
+        balance: 0,
+        role: 'seller',
+        verified: true,
+        metrics: JAMES_METRICS,
+        payout: { paypalEmail: 'james2112@gmail.com' },
+      });
+    }
+    const summary = await populateJamesActivity(james._id);
+    await Meta.updateOne({ key: JAMES_VERSION }, { $set: { value: true } }, { upsert: true });
+    return { email: 'james2112@gmail.com', ...summary };
+  } finally {
+    await Meta.deleteOne({ key: lockKey });
+  }
 }
 
 async function runMigrations() {

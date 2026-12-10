@@ -114,6 +114,7 @@ router.put('/sellers/:id/metrics', async (req, res) => {
     todayProfit: Math.round(num(req.body.todayProfit) * 100) / 100,
     totalProfit: Math.round(num(req.body.totalProfit) * 100) / 100,
     followers: Math.round(num(req.body.followers)),
+    todayDate: new Date().toISOString().slice(0, 10),
   };
   const u = await User.findOneAndUpdate({ _id: req.params.id, role: 'seller' }, { $set: { metrics } }, { new: true }).select('metrics').lean();
   if (!u) return res.status(404).json({ message: 'Seller not found' });

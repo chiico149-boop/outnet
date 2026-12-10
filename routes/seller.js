@@ -8,6 +8,7 @@ const Order = require('../models/Order');
 const Transaction = require('../models/Transaction');
 const User = require('../models/User');
 const { processDueSimulations } = require('../utils/simulator');
+const { computeSellerStats } = require('../utils/sellerStats');
 const upload = require('../middleware/upload');
 const { requireSeller } = require('../middleware/auth');
 
@@ -26,15 +27,16 @@ function removeUpload(url) {
   deleteImages([url]).catch(() => {});
 }
 
-// GET /api/seller/stats
+// GET /api/seller/stats   (all numbers derived live from the wallet ledger)
 router.get('/stats', async (req, res) => {
   const sellerId = req.user._id;
   if (req.user.sim?.active && req.user.sim.nextRunAt && new Date(req.user.sim.nextRunAt) <= new Date()) {
     await processDueSimulations(sellerId);
   }
-  const [listings, orders] = await Promise.all([
-    Product.find({ seller: sellerId, isCatalog: false }).lean(),
+  const [listings, orders, fresh] = await Promise.all([
+    Product.find({ seller: sellerId, isCatalog: false }).select('sales numReviews status stock rating').lean(),
     Order.find({ 'items.seller': sellerId }).sort({ createdAt: -1 }).limit(150).lean(),
+    User.findById(sellerId).select('balance metrics').lean(),
   ]);
   const myOrders = orders.map((o) => {
     const items = o.items.filter((i) => String(i.seller) === String(sellerId));
@@ -45,54 +47,12 @@ router.get('/stats', async (req, res) => {
       createdAt: o.createdAt,
       buyer: { name: o.buyer.name, city: o.buyer.city, country: o.buyer.country },
       items,
-      amount: items.reduce((a, i) => a + i.price * i.qty, 0),
+      amount: Math.round(items.reduce((a, i) => a + i.price * i.qty, 0) * 100) / 100,
     };
   });
-  // Earnings of the last 30 days (credited sales), one UTC-day bucket per day
-  const since = new Date();
-  since.setUTCHours(0, 0, 0, 0);
-  since.setUTCDate(since.getUTCDate() - 29);
-  const sales = await Transaction.find({ user: sellerId, type: 'sale', status: 'approved', createdAt: { $gte: since } }).select('amount createdAt').lean();
-  const buckets = new Map();
-  for (let i = 0; i < 30; i++) {
-    const d = new Date(since);
-    d.setUTCDate(since.getUTCDate() + i);
-    buckets.set(d.toISOString().slice(0, 10), { date: d.toISOString().slice(0, 10), amount: 0, orders: 0 });
-  }
-  for (const t of sales) {
-    const b = buckets.get(new Date(t.createdAt).toISOString().slice(0, 10));
-    if (b) {
-      b.amount = Math.round((b.amount + t.amount) * 100) / 100;
-      b.orders += 1;
-    }
-  }
-  const chart = [...buckets.values()];
-  const m = req.user.metrics || {};
-  const listingSales = listings.reduce((a, p) => a + (p.sales || 0), 0);
-
-  const todaySales = m.todaySales || 0;
-  const totalSales = m.totalSales || listingSales;
-  const todayProfit = Math.round((m.todayProfit || 0) * 100) / 100;
-  const totalProfit = Math.round((m.totalProfit || 0) * 100) / 100;
-  const followers = m.followers || 0;
-
-  res.json({
-    balance: req.user.balance,
-    listings: listings.length,
-    active: listings.filter((p) => p.status === 'active').length,
-    sales: totalSales,
-    todaySales,
-    totalSales,
-    todayProfit,
-    totalProfit,
-    followers,
-    reviews: listings.reduce((a, p) => a + (p.numReviews || 0), 0),
-    lowStock: listings.filter((p) => p.status === 'active' && p.stock <= 5).length,
-    chart,
-    revenue30: Math.round(chart.reduce((a, b) => a + b.amount, 0) * 100) / 100,
-    orders30: chart.reduce((a, b) => a + b.orders, 0),
-    orders: myOrders,
-  });
+  const stats = await computeSellerStats({ ...req.user.toObject(), ...fresh }, { listings });
+  res.set('Cache-Control', 'no-store');
+  res.json({ ...stats, sales: stats.totalSales, orders: myOrders });
 });
 
 // POST /api/seller/products/bulk  { rows: [{ title, price, compare_price, category, description, image_url, sizes, colors, stock }] }
@@ -306,18 +266,11 @@ async function confirmOrderFromWallet(orderId, sellerId) {
     return { notFound: true };
   }
 
-  // 3. Credit sale revenue (+profit net on balance) & increment seller today/total metrics
+  // 3. Credit sale revenue -> net effect on balance = +profit.
+  //    Today/total sales & profit and the 30-day chart are computed from the two ledger entries below.
   const updatedUser = await User.findOneAndUpdate(
     { _id: sellerId },
-    {
-      $inc: {
-        balance: orderRevenue,
-        'metrics.todaySales': 1,
-        'metrics.totalSales': 1,
-        'metrics.todayProfit': profit,
-        'metrics.totalProfit': profit,
-      },
-    },
+    { $inc: { balance: orderRevenue } },
     { new: true }
   ).select('balance metrics').lean();
 

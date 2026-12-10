@@ -65,7 +65,7 @@
         </div>
         ${s.lowStock ? `<div class="alert warning">⚠ ${s.lowStock} of your active listing${s.lowStock > 1 ? 's are' : ' is'} almost out of stock (5 or fewer). Update the stock in <a href="#" id="go-listings" class="gold-text">My listings</a>.</div>` : ''}
         <div class="card chart-card"><div class="chart-top"><div><h3>Sales — last 30 days</h3><span class="hint">Credited sales per day</span></div>
-          <div class="chart-nums"><div><span>Revenue</span><strong>${money(s.revenue30)}</strong></div><div><span>Orders</span><strong>${s.orders30}</strong></div></div></div>
+          <div class="chart-nums"><div><span>Revenue</span><strong>${money(s.revenue30)}</strong></div><div><span>Profit</span><strong>${money(s.profit30 || 0)}</strong></div><div><span>Orders</span><strong>${Number(s.orders30 || 0).toLocaleString()}</strong></div></div></div>
           ${salesChart(s.chart)}</div>
         <div class="flex wrap" style="gap:12px;margin-bottom:30px">
           <button class="btn btn-success" id="ov-deposit">${I.down} Deposit</button>
@@ -150,11 +150,11 @@
         <h1>Wallet</h1><p class="text-2">Deposit funds and withdraw your earnings via PayPal or USDT.</p>
         <div class="stat-grid">
           <div class="stat highlight"><span>Available balance</span><strong>${money(w.balance)}</strong></div>
-          <div class="stat"><span>Total money in</span><strong>${money(w.totalIn || 0)}</strong></div>
-          <div class="stat"><span>Total withdrawn</span><strong>${money(w.totalWithdrawn || 0)}</strong></div>
-          <div class="stat"><span>Pending deposits</span><strong>${money(w.pendingDeposits)}</strong></div>
+          <div class="stat"><span>Total sales profit</span><strong>${money(w.totalProfit || 0)}</strong></div>
+          <div class="stat"><span>Today sales profit</span><strong>${money(w.todayProfit || 0)}</strong></div>
+          <div class="stat"><span>Total deposited</span><strong>${money(w.totalDeposited || 0)}</strong></div>
+          <div class="stat"><span>Total withdrawn</span><strong>${money(w.totalWithdrawn || 0)}</strong>${w.withdrawCount ? `<span class="hint">${w.withdrawCount} withdrawals</span>` : ''}</div>
           <div class="stat"><span>Pending withdrawals</span><strong>${money(w.pendingWithdrawals)}</strong></div>
-          <div class="stat"><span>Transactions</span><strong>${w.transactions.length}</strong></div>
         </div>
         <div class="card">
           <div class="tabs" style="margin-top:-8px">
@@ -168,8 +168,14 @@
           </div>
           <form id="wallet-form" style="max-width:620px"></form>
         </div>
-        <h3 class="mt-4">Transaction history</h3>
-        ${txTable(w.transactions)}`;
+        <h3 class="mt-4">Deposits &amp; withdrawals</h3>
+        ${txTable(w.transactions)}
+        <h3 class="mt-4">Order earnings <span class="hint" style="font-weight:400">(latest ${w.orderEarnings?.length || 0})</span></h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Date</th><th>Order</th><th>Sale price</th><th>Product cost</th><th>Profit</th></tr></thead>
+          <tbody>${(w.orderEarnings || []).map((e) => `<tr><td>${dateTime(e.createdAt)}</td><td><strong>${esc(e.orderId)}</strong></td>
+            <td>${money(e.revenue)}</td><td style="color:var(--danger)">−${money(e.cost)}</td><td style="color:var(--success);font-weight:600">+${money(e.profit)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted center">No confirmed orders yet</td></tr>'}</tbody>
+        </table></div>`;
       let method = 'usdt';
       const draw = () => drawWalletForm(mode, method, w);
       $$('[data-mode]').forEach((t) => (t.onclick = () => { mode = t.dataset.mode; $$('[data-mode]').forEach((x) => x.classList.toggle('active', x === t)); draw(); }));
@@ -515,7 +521,9 @@
   }
 
   // ---------------- Navigation ----------------
+  let currentTab = 'overview';
   async function go(tab, arg) {
+    currentTab = tab;
     $$('#dash-nav [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     history.replaceState(null, '', '#' + tab);
     try { await tabs[tab](arg); } catch (e) {
@@ -524,6 +532,14 @@
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
+
+  // Keep overview & orders live (new simulated orders, confirmations, approved withdrawals…)
+  setInterval(async () => {
+    if (document.hidden || document.querySelector('.modal-bg')) return;
+    if (!['overview', 'orders'].includes(currentTab)) return;
+    const y = window.scrollY;
+    try { await tabs[currentTab](); window.scrollTo(0, y); } catch {}
+  }, 30000);
   $$('#dash-nav [data-tab]').forEach((b) => (b.onclick = () => go(b.dataset.tab)));
   $('#logout-btn').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); location.href = '/'; };
   go(tabs[location.hash.slice(1)] ? location.hash.slice(1) : 'overview');

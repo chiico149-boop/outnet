@@ -14,12 +14,6 @@
   let categories = await TOF.loadCategories();
   const main = $('#dash-main');
 
-  function renderWho() {
-    $('#who').innerHTML = `${avatar(me)}<div><strong style="display:block;line-height:1.2">${esc(me.shopName || me.name)}</strong><span class="hint">${esc(me.email)}</span><div style="margin-top:6px"><span class="pill warning" style="font-size:.7rem">DEMO · Practice Mode</span></div></div>`;
-    $('#view-store').href = '/seller?id=' + me._id;
-  }
-  renderWho();
-
   const STATUS_PILL = { pending: 'warning', confirmed: 'info', approved: 'success', rejected: 'danger', paid: 'success', shipped: 'info', delivered: 'success', cancelled: 'danger', active: 'success', hidden: 'neutral' };
   const pill = (s) => `<span class="pill ${STATUS_PILL[s] || 'neutral'}">${esc(STATUS_LABEL[s] || s)}</span>`;
   const TX_LABEL = { deposit: 'Deposit', withdraw: 'Withdrawal', adjustment: 'Adjustment', admin_credit: 'Deposit', admin_debit: 'Adjustment', sale: 'Sale', order_payment: 'Order payment' };
@@ -51,7 +45,7 @@
       main.innerHTML = `
         ${qs('welcome') ? '<div class="alert success">🎉 Welcome to THE OUT FIT! Start by choosing products from our catalog or adding your own listing.</div>' : ''}
         ${warn}
-        <div class="flex between wrap"><div><h1>Hello, ${esc(me.name.split(' ')[0])} <span class="pill warning" style="vertical-align:middle;margin-left:8px;font-size:.75rem">DEMO · Practice Mode</span></h1><p class="text-2 mb-0">Here's what's happening with your shop.</p></div>
+        
           <div class="flex wrap"><button class="btn btn-gold" id="ov-add">${I.plus} Add listing</button><button class="btn" id="ov-choose">Choose products</button></div></div>
         <div class="stat-grid">
           <div class="stat highlight"><span>Balance</span><strong>${money(s.balance)}</strong></div>

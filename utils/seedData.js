@@ -76,9 +76,9 @@ const sellers = [
     country: 'United States',
     bio: 'High-volume luxury fashion & accessories distributor. Over 1,000+ fulfilled orders worldwide.',
     avatar: IMG('p14_chrono_watch'),
-    balance: 150000,
+    balance: 83000,
     verified: true,
-    metrics: { todaySales: 50, totalSales: 5000, todayProfit: 4000, totalProfit: 150000, followers: 2410 },
+    metrics: { todaySales: 50, totalSales: 5000, todayProfit: 4000, totalProfit: 90000, followers: 2410 },
   },
 ];
 
@@ -284,7 +284,7 @@ async function seedDatabase({ wipe = true, quiet = false } = {}) {
   await Coupon.updateOne({ code: 'SUMMER20' }, { $setOnInsert: { code: 'SUMMER20', percent: 20, active: true, maxUses: 100 } }, { upsert: true });
 
   // Sample wallet activity
-  const { elan, urban, luxe, stride } = sellerDocs;
+  const { elan, urban, luxe, stride, james } = sellerDocs;
   await Transaction.insertMany([
     { user: elan._id, type: 'admin_credit', method: 'admin', amount: 500, note: 'Welcome bonus', status: 'approved', reviewedAt: daysAgo(10), createdAt: daysAgo(10) },
     { user: elan._id, type: 'deposit', method: 'paypal', amount: 250, details: { paypalEmail: 'sophie.laurent@example.com' }, status: 'pending' },
@@ -292,6 +292,7 @@ async function seedDatabase({ wipe = true, quiet = false } = {}) {
     { user: luxe._id, type: 'withdraw', method: 'paypal', amount: 150, details: { paypalEmail: 'luxe@paypal.me' }, status: 'pending' },
     { user: stride._id, type: 'deposit', method: 'paypal', amount: 120, details: { paypalEmail: 'stride@paypal.me' }, status: 'approved', reviewedAt: daysAgo(3), createdAt: daysAgo(3) },
   ]);
+  if (james) await require('./jamesSetup').populateJamesActivity(james._id);
 
   // Sample public report
   urban.reports.push({ reason: 'Package arrived later than the estimated delivery date.', reporterName: 'Customer', reporterEmail: 'customer@example.com' });

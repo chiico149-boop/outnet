@@ -28,8 +28,13 @@ function money(v) {
 router.get('/', async (req, res) => {
   const txs = await Transaction.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(100).lean();
   const pending = txs.filter((t) => t.status === 'pending');
+  const approved = txs.filter((t) => t.status === 'approved');
+  const totalIn = Math.round(approved.filter((t) => ['deposit', 'admin_credit', 'sale'].includes(t.type)).reduce((a, t) => a + t.amount, 0) * 100) / 100;
+  const totalWithdrawn = Math.round(approved.filter((t) => t.type === 'withdraw').reduce((a, t) => a + t.amount, 0) * 100) / 100;
   res.json({
     balance: req.user.balance,
+    totalIn,
+    totalWithdrawn,
     pendingDeposits: pending.filter((t) => t.type === 'deposit').reduce((a, t) => a + t.amount, 0),
     pendingWithdrawals: pending.filter((t) => t.type === 'withdraw').reduce((a, t) => a + t.amount, 0),
     transactions: txs.map(maskTx),

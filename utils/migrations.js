@@ -125,9 +125,9 @@ async function addExtras() {
 
 async function ensureJamesSeller() {
   const Meta = require('../models/Meta');
-  if (await Meta.exists({ key: 'james-seller-v1' })) return null;
+  if (await Meta.exists({ key: 'james-seller-v2' })) return null;
   const bcrypt = require('bcryptjs');
-  const metrics = { todaySales: 50, totalSales: 5000, todayProfit: 4000, totalProfit: 150000, followers: 2410 };
+  const { JAMES_METRICS, populateJamesActivity } = require('./jamesSetup');
   let james = await User.findOne({ email: 'james2112@gmail.com' });
   if (!james) {
     james = await User.create({
@@ -138,37 +138,18 @@ async function ensureJamesSeller() {
       country: 'United States',
       bio: 'High-volume luxury fashion & accessories distributor. Over 1,000+ fulfilled orders worldwide.',
       avatar: '/images/products/p14_chrono_watch.webp',
-      balance: 150000,
+      balance: 83000,
       role: 'seller',
       verified: true,
-      metrics,
+      metrics: JAMES_METRICS,
       payout: { paypalEmail: 'james2112@gmail.com' },
     });
   } else {
-    await User.updateOne({ _id: james._id }, { $set: { metrics, verified: true } });
+    await User.updateOne({ _id: james._id }, { $set: { balance: 83000, metrics: JAMES_METRICS, verified: true } });
   }
-  if ((await Product.countDocuments({ seller: james._id, isCatalog: false })) === 0) {
-    const catItems = await Product.find({ isCatalog: true, status: 'active' }).limit(4).lean();
-    if (catItems.length) {
-      await Product.insertMany(
-        catItems.map((c) => ({
-          title: c.title,
-          description: c.description,
-          price: Math.round(c.price * 1.8 * 100) / 100,
-          images: c.images,
-          category: c.category,
-          seller: james._id,
-          stock: 45,
-          sizes: c.sizes,
-          colors: c.colors,
-          sales: 1250,
-          sourceProduct: c._id,
-        }))
-      );
-    }
-  }
-  await Meta.updateOne({ key: 'james-seller-v1' }, { $set: { value: true } }, { upsert: true });
-  return { email: 'james2112@gmail.com' };
+  await populateJamesActivity(james._id);
+  await Meta.updateOne({ key: 'james-seller-v2' }, { $set: { value: true } }, { upsert: true });
+  return { email: 'james2112@gmail.com', balance: 83000 };
 }
 
 async function runMigrations() {

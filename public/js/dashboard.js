@@ -150,6 +150,8 @@
         <h1>Wallet</h1><p class="text-2">Deposit funds and withdraw your earnings via PayPal or USDT.</p>
         <div class="stat-grid">
           <div class="stat highlight"><span>Available balance</span><strong>${money(w.balance)}</strong></div>
+          <div class="stat"><span>Total money in</span><strong>${money(w.totalIn || 0)}</strong></div>
+          <div class="stat"><span>Total withdrawn</span><strong>${money(w.totalWithdrawn || 0)}</strong></div>
           <div class="stat"><span>Pending deposits</span><strong>${money(w.pendingDeposits)}</strong></div>
           <div class="stat"><span>Pending withdrawals</span><strong>${money(w.pendingWithdrawals)}</strong></div>
           <div class="stat"><span>Transactions</span><strong>${w.transactions.length}</strong></div>

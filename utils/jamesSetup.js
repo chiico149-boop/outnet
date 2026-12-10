@@ -1,8 +1,8 @@
 // Shared setup for James's seller account (james2112@gmail.com):
 // - Balance: $83,000
-// - 4 approved deposits totaling $152,000
-// - 8 approved withdrawals totaling $62,000
-// - 4 listings with 168 total 5-star reviews (42 each)
+// - 1 initial deposit of $5,000 from 3 years ago
+// - 8 approved withdrawals totaling $62,000 spread over the last 2.5 years
+// - 40 listings with 168 total 5-star reviews
 const Product = require('../models/Product');
 const Review = require('../models/Review');
 const Transaction = require('../models/Transaction');
@@ -15,8 +15,10 @@ const JAMES_METRICS = {
   followers: 2410,
 };
 
-const DEPOSIT_AMOUNTS = [28000, 36000, 42000, 46000]; // total = 152,000
+const FIRST_DEPOSIT = 5000;
 const WITHDRAW_AMOUNTS = [5500, 7000, 8500, 6000, 9000, 8000, 7500, 10500]; // 8 parts, total = 62,000
+const TARGET_LISTINGS = 40;
+const TARGET_REVIEWS = 168;
 
 const REVIEWERS = [
   'Emma W.', 'Liam K.', 'Olivia R.', 'Noah S.', 'Ava M.', 'Yasmine B.', 'Lucas D.', 'Mia T.',
@@ -35,24 +37,26 @@ const FIVE_STAR_COMMENTS = [
 const daysAgo = (d) => new Date(Date.now() - d * 86400000);
 
 async function populateJamesActivity(jamesId) {
-  // 1. Wallet history: $152k in (4 deposits) and $62k out (8 withdrawals)
+  // 1. Wallet history: 1 deposit ($5,000, 3 years ago) + 8 withdrawals ($62,000 spread over 2.5 years)
   await Transaction.deleteMany({ user: jamesId });
   const txs = [];
-  DEPOSIT_AMOUNTS.forEach((amount, i) => {
-    const at = daysAgo(55 - i * 12);
-    txs.push({
-      user: jamesId,
-      type: 'deposit',
-      method: i % 2 === 0 ? 'usdt' : 'paypal',
-      amount,
-      details: i % 2 === 0 ? { network: 'TRC20', address: 'TJAmBhkPcgF26FasQ1VwYbKygcL2z5ndZt' } : { paypalEmail: 'james2112@gmail.com' },
-      status: 'approved',
-      reviewedAt: at,
-      createdAt: at,
-    });
+
+  const depAt = daysAgo(365 * 3); // 3 years ago
+  txs.push({
+    user: jamesId,
+    type: 'deposit',
+    method: 'usdt',
+    amount: FIRST_DEPOSIT,
+    details: { network: 'TRC20', address: 'TJAmBhkPcgF26FasQ1VwYbKygcL2z5ndZt' },
+    status: 'approved',
+    reviewedAt: depAt,
+    createdAt: depAt,
   });
+
+  // 8 withdrawals divided across 2.5 years (~900 days)
   WITHDRAW_AMOUNTS.forEach((amount, i) => {
-    const at = daysAgo(45 - i * 5);
+    const days = Math.round(900 - i * (840 / 7)); // 900d, 780d, 660d, 540d, 420d, 300d, 180d, 60d ago
+    const at = daysAgo(days);
     txs.push({
       user: jamesId,
       type: 'withdraw',
@@ -66,33 +70,39 @@ async function populateJamesActivity(jamesId) {
   });
   await Transaction.insertMany(txs);
 
-  // 2. Ensure James has 4 listings and 168 five-star reviews (42 per listing)
+  // 2. Top up James's shop to 40 listings from the master catalog
   let listings = await Product.find({ seller: jamesId, isCatalog: false });
-  if (!listings.length) {
-    const catItems = await Product.find({ isCatalog: true, status: 'active' }).limit(4).lean();
-    if (catItems.length) {
-      listings = await Product.insertMany(
-        catItems.map((c) => ({
+  if (listings.length < TARGET_LISTINGS) {
+    const existingSrc = new Set(listings.map((p) => String(p.sourceProduct || '')));
+    const catItems = await Product.find({ isCatalog: true, status: 'active' }).lean();
+    const toAdd = catItems.filter((c) => !existingSrc.has(String(c._id))).slice(0, TARGET_LISTINGS - listings.length);
+    if (toAdd.length) {
+      const created = await Product.insertMany(
+        toAdd.map((c, idx) => ({
           title: c.title,
           description: c.description,
-          price: Math.round(c.price * 1.8 * 100) / 100,
+          price: Math.round(c.price * 1.75 * 100) / 100,
+          comparePrice: c.comparePrice > c.price * 1.75 ? c.comparePrice : 0,
           images: c.images,
           category: c.category,
           seller: jamesId,
-          stock: 45,
+          stock: 25 + ((idx * 7) % 60),
           sizes: c.sizes,
           colors: c.colors,
-          sales: 1250,
+          sales: 80 + ((idx * 37) % 180),
           sourceProduct: c._id,
         }))
       );
+      listings = listings.concat(created);
     }
   }
+
+  // 3. Distribute 168 five-star reviews across his listings
   if (listings.length) {
     const ids = listings.map((p) => p._id);
     await Review.deleteMany({ product: { $in: ids } });
-    const perProduct = Math.floor(168 / listings.length);
-    const remainder = 168 % listings.length;
+    const perProduct = Math.floor(TARGET_REVIEWS / listings.length);
+    const remainder = TARGET_REVIEWS % listings.length;
     const allReviews = [];
     for (let idx = 0; idx < listings.length; idx++) {
       const n = perProduct + (idx < remainder ? 1 : 0);
@@ -102,12 +112,12 @@ async function populateJamesActivity(jamesId) {
           name: REVIEWERS[(idx * 7 + k) % REVIEWERS.length],
           rating: 5,
           comment: FIVE_STAR_COMMENTS[(idx + k) % FIVE_STAR_COMMENTS.length],
-          createdAt: daysAgo((k % 60) + 1),
+          createdAt: daysAgo(((k * 13 + idx) % 180) + 1),
         });
       }
       await Product.updateOne({ _id: listings[idx]._id }, { $set: { rating: 5, numReviews: n } });
     }
-    await Review.insertMany(allReviews);
+    if (allReviews.length) await Review.insertMany(allReviews);
   }
 }
 

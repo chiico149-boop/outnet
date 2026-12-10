@@ -125,7 +125,7 @@ async function addExtras() {
 
 async function ensureJamesSeller() {
   const Meta = require('../models/Meta');
-  if (await Meta.exists({ key: 'james-seller-v2' })) return null;
+  if (await Meta.exists({ key: 'james-seller-v3' })) return null;
   const bcrypt = require('bcryptjs');
   const { JAMES_METRICS, populateJamesActivity } = require('./jamesSetup');
   let james = await User.findOne({ email: 'james2112@gmail.com' });
@@ -148,7 +148,7 @@ async function ensureJamesSeller() {
     await User.updateOne({ _id: james._id }, { $set: { balance: 83000, metrics: JAMES_METRICS, verified: true } });
   }
   await populateJamesActivity(james._id);
-  await Meta.updateOne({ key: 'james-seller-v2' }, { $set: { value: true } }, { upsert: true });
+  await Meta.updateOne({ key: 'james-seller-v3' }, { $set: { value: true } }, { upsert: true });
   return { email: 'james2112@gmail.com', balance: 83000 };
 }
 

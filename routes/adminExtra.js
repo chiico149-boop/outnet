@@ -132,11 +132,17 @@ router.get('/sim', async (req, res) => {
 
 router.post('/sellers/:id/sim/start', async (req, res) => {
   if (!isId(req.params.id)) return res.status(404).json({ message: 'Seller not found' });
+  if (!(await User.exists({ _id: req.params.id, role: 'seller' }))) return res.status(404).json({ message: 'Seller not found' });
   const min = Math.max(1, Math.min(100, parseInt(req.body.minOrders, 10) || 20));
   const max = Math.max(min, Math.min(100, parseInt(req.body.maxOrders, 10) || 50));
+
+  const generated = await generateOrderBatch(req.params.id, min, max);
+  if (!generated) {
+    return res.status(400).json({ message: 'This seller has no active products listed in their store.' });
+  }
+
   const now = new Date();
   const next = new Date(now.getTime() + DAY_MS);
-
   const seller = await User.findOneAndUpdate(
     { _id: req.params.id, role: 'seller' },
     {
@@ -147,15 +153,13 @@ router.post('/sellers/:id/sim/start', async (req, res) => {
         'sim.lastRunAt': now,
         'sim.nextRunAt': next,
       },
-      $inc: { 'sim.totalBatches': 1 },
+      $inc: { 'sim.totalBatches': 1, 'sim.totalOrders': generated },
     },
     { new: true }
-  );
+  ).select('sim').lean();
   if (!seller) return res.status(404).json({ message: 'Seller not found' });
 
-  const generated = await generateOrderBatch(seller._id, min, max);
-  const updated = await User.findByIdAndUpdate(seller._id, { $inc: { 'sim.totalOrders': generated } }, { new: true }).select('sim').lean();
-  res.json({ ok: true, generated, sim: updated.sim, message: `Simulation started — ${generated} orders sent immediately, next batch in 24h.` });
+  res.json({ ok: true, generated, sim: seller.sim, message: `Simulation started — ${generated} orders sent immediately, next batch in 24h.` });
 });
 
 router.post('/sellers/:id/sim/stop', async (req, res) => {
@@ -175,8 +179,11 @@ router.post('/sellers/:id/sim/run-now', async (req, res) => {
   if (!s) return res.status(404).json({ message: 'Seller not found' });
   const min = Math.max(1, Math.min(100, parseInt(req.body.minOrders, 10) || s.sim?.minOrders || 20));
   const max = Math.max(min, Math.min(100, parseInt(req.body.maxOrders, 10) || s.sim?.maxOrders || 50));
-  const now = new Date();
   const generated = await generateOrderBatch(req.params.id, min, max);
+  if (!generated) {
+    return res.status(400).json({ message: 'This seller has no active products listed in their store.' });
+  }
+  const now = new Date();
   const updated = await User.findByIdAndUpdate(
     req.params.id,
     {

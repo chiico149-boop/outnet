@@ -33,10 +33,8 @@ async function generateOrderBatch(sellerId, min = 20, max = 50) {
   const hi = Math.max(lo, Math.min(100, parseInt(max, 10) || 50));
   const count = randInt(lo, hi);
 
-  // Prefer the seller's own active listings; fallback to active storefront/catalog items if empty
-  let pool = await Product.find({ seller: sellerId, isCatalog: false, status: 'active' }).limit(40).lean();
-  if (!pool.length) pool = await Product.find({ isCatalog: false, status: 'active' }).limit(40).lean();
-  if (!pool.length) pool = await Product.find({ isCatalog: true, status: 'active' }).limit(40).lean();
+  // Only use products actively listed in this seller's store
+  const pool = await Product.find({ seller: sellerId, isCatalog: false, status: 'active' }).lean();
   if (!pool.length) return 0;
 
   const now = Date.now();

@@ -215,14 +215,22 @@ async function createProductPair(p, { catBySlug, sellerDocs, admin, idx = 0, tot
   return listing;
 }
 
-// Adds the extra products that are not in the database yet (matched by image path). Idempotent.
+// Adds the extra products that are not in the database yet (matched by image path). Idempotent & batched for fast serverless cold starts.
 async function addExtraProducts({ catBySlug, sellerDocs, admin }) {
+  const existingImgs = new Set(await Product.find({ isCatalog: false }).distinct('images'));
+  const missing = extraProducts
+    .map((p, i) => ({ p, i }))
+    .filter(({ p }) => catBySlug[p.cat] && sellerDocs[p.seller] && !existingImgs.has(IMG(p.img)));
+  if (!missing.length) return 0;
+
   let added = 0;
-  for (const [i, p] of extraProducts.entries()) {
-    if (!catBySlug[p.cat] || !sellerDocs[p.seller]) continue;
-    if (await Product.exists({ images: IMG(p.img), isCatalog: false })) continue;
-    await createProductPair(p, { catBySlug, sellerDocs, admin, idx: i, total: extraProducts.length });
-    added++;
+  const CHUNK = 15;
+  for (let start = 0; start < missing.length; start += CHUNK) {
+    const batch = missing.slice(start, start + CHUNK);
+    await Promise.all(
+      batch.map(({ p, i }) => createProductPair(p, { catBySlug, sellerDocs, admin, idx: i, total: extraProducts.length }))
+    );
+    added += batch.length;
   }
   return added;
 }

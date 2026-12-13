@@ -50,7 +50,7 @@ async function migratePngToWebp() {
 
 // ---- Catalog migration (runs ONCE per database, protected by a lock so parallel serverless instances
 // can never create duplicate products). Bump the version to run it again.
-const CATALOG_VERSION = 'catalog-v3';
+const CATALOG_VERSION = 'catalog-v4';
 
 // Removes duplicate listings (same title + same seller). Keeps the oldest one.
 async function dedupeProducts() {

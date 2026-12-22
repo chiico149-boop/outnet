@@ -591,15 +591,50 @@
           view.innerHTML = `<div class="chat-view-head"><div><strong>${esc(t.name)}</strong><div class="hint">${esc(t.email || 'no email')} · ${esc(t.page || '')}</div></div>
             <div class="flex"><button class="btn btn-sm" id="chat-close-btn"></button><button class="btn btn-sm btn-danger" id="chat-del">Delete</button></div></div>
             <div class="chat-body" id="admin-chat-body"></div>
-            <form class="chat-reply" id="chat-reply-form" autocomplete="off"><input class="input" id="chat-reply-text" placeholder="Type your answer…" maxlength="1500"><button class="btn btn-gold">Send</button></form>`;
+            <div class="chat-preview hidden" id="admin-chat-preview"><img id="admin-chat-prev-img" alt=""><span class="hint" id="admin-chat-prev-name"></span><button type="button" class="icon-btn" id="admin-chat-prev-rm" style="width:26px;height:26px">×</button></div>
+            <form class="chat-reply" id="chat-reply-form" autocomplete="off">
+              <label class="chat-attach" title="Attach image" style="width:42px;height:42px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><input type="file" id="admin-chat-file" accept="image/*" hidden></label>
+              <input class="input" id="chat-reply-text" placeholder="Type your answer…" maxlength="1500">
+              <button class="btn btn-gold">Send</button>
+            </form>`;
+          let replyFile = null;
+          let replyPrev = '';
+          const clearReplyFile = () => {
+            replyFile = null;
+            if (replyPrev) URL.revokeObjectURL(replyPrev);
+            replyPrev = '';
+            $('#admin-chat-file', view).value = '';
+            $('#admin-chat-preview', view).classList.add('hidden');
+          };
+          $('#admin-chat-file', view).onchange = async (e) => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            replyFile = await TOF.compressImage(f, 1200, 0.82);
+            if (replyPrev) URL.revokeObjectURL(replyPrev);
+            replyPrev = URL.createObjectURL(replyFile);
+            $('#admin-chat-prev-img', view).src = replyPrev;
+            $('#admin-chat-prev-name', view).textContent = f.name;
+            $('#admin-chat-preview', view).classList.remove('hidden');
+          };
+          $('#admin-chat-prev-rm', view).onclick = clearReplyFile;
           $('#chat-reply-form', view).onsubmit = async (e) => {
             e.preventDefault();
             const inp = $('#chat-reply-text');
             const text = inp.value.trim();
-            if (!text) return;
+            if (!text && !replyFile) return;
             inp.value = '';
-            try { await api(`/api/admin/chats/${id}/reply`, { method: 'POST', body: { text } }); await openChat(id); await loadList(); }
-            catch (err) { toast(err.message, 'error'); inp.value = text; }
+            try {
+              if (replyFile) {
+                const fd = new FormData();
+                fd.append('text', text);
+                fd.append('image', replyFile);
+                await api(`/api/admin/chats/${id}/reply`, { method: 'POST', body: fd });
+                clearReplyFile();
+              } else {
+                await api(`/api/admin/chats/${id}/reply`, { method: 'POST', body: { text } });
+              }
+              await openChat(id); await loadList();
+            } catch (err) { toast(err.message, 'error'); inp.value = text; }
           };
           $('#chat-del', view).onclick = async () => { if (confirm('Delete this conversation?')) { await api('/api/admin/chats/' + id, { method: 'DELETE' }); view.innerHTML = '<div class="center muted" style="margin:auto;padding:30px">Select a conversation</div>'; delete view.dataset.id; activeId = null; loadList(); } };
           $('#chat-reply-text').focus();
@@ -608,7 +643,11 @@
         $('#chat-close-btn', view).onclick = async () => { await api(`/api/admin/chats/${id}/close`, { method: 'POST', body: { closed: t.status !== 'closed' } }); openChat(id); loadList(); };
         if (shown !== t.messages.length) {
           const body = $('#admin-chat-body', view);
-          body.innerHTML = t.messages.map((m) => `<div class="msg ${m.from === 'admin' ? 'me' : 'them'}"><div class="bubble">${esc(m.text).replace(/\n/g, '<br>')}</div><span class="t">${m.from === 'admin' ? 'You' : esc(t.name)} · ${dateTime(m.at)}</span></div>`).join('');
+          body.innerHTML = t.messages.map((m) => {
+            const imgHtml = m.image ? `<a href="${esc(m.image)}" target="_blank" rel="noopener"><img class="chat-img" src="${esc(m.image)}" alt="Attachment" loading="lazy"></a>` : '';
+            const txtHtml = m.text ? `<div>${esc(m.text).replace(/\n/g, '<br>')}</div>` : '';
+            return `<div class="msg ${m.from === 'admin' ? 'me' : 'them'}"><div class="bubble">${imgHtml}${txtHtml}</div><span class="t">${m.from === 'admin' ? 'You' : esc(t.name)} · ${dateTime(m.at)}</span></div>`;
+          }).join('');
           body.scrollTop = body.scrollHeight;
           shown = t.messages.length;
         }

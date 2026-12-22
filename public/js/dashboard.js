@@ -14,8 +14,52 @@
   let categories = await TOF.loadCategories();
   const main = $('#dash-main');
 
+  function openSupportChat(prefillText = '') {
+    if (window.TOFChat) {
+      window.TOFChat.open({ name: me.name, email: me.email, text: prefillText });
+    } else {
+      const fab = document.getElementById('chat-fab');
+      if (fab) fab.click();
+    }
+  }
+
+  function verificationBadge(extraStyle = '') {
+    return me.verified
+      ? `<span class="pill success" style="${extraStyle}" title="Verified store">${I.check.replace('<svg', '<svg width="12"')} Verified store</span>`
+      : `<button type="button" class="pill neutral verify-badge-off" data-verify-prompt style="${extraStyle}" title="Unverified — click to contact support for approval">${I.check.replace('<svg', '<svg width="12"')} Verified store</button>`;
+  }
+
+  function openVerificationPrompt() {
+    modal('Store Verification Required', `
+      <p class="text-2">Your store is <strong style="color:var(--text)">not verified yet</strong>, so the verification badge is off and product listing is locked.</p>
+      <p class="text-2">Please contact <strong style="color:var(--text)">THE OUT FIT Support</strong> in live chat so our team can review and approve your store. You can also send photos/documents directly in the chat.</p>
+      <div class="flex wrap mt-3" style="justify-content:flex-end;gap:10px">
+        <button type="button" class="btn" data-close>Close</button>
+        <button type="button" class="btn btn-gold" id="vp-open-chat">Open Support Chat</button>
+      </div>`, {
+      onOpen: (m, close) => {
+        m.querySelector('#vp-open-chat').onclick = () => {
+          close();
+          openSupportChat('Hello Support, I would like to verify my store: ' + (me.shopName || me.name));
+        };
+      },
+    });
+  }
+
+  function unverifiedBanner() {
+    if (me.verified) return '';
+    return `<div class="alert warning flex between wrap" style="align-items:center;gap:12px">
+      <span>⚠ <strong>Store verification required:</strong> Your verification badge is currently off. Contact support to approve your store before listing products.</span>
+      <button type="button" class="btn btn-sm btn-gold" data-verify-prompt>Verify Store</button>
+    </div>`;
+  }
+
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-verify-prompt]')) openVerificationPrompt();
+  });
+
   function renderWho() {
-    $('#who').innerHTML = `${avatar(me)}<div><strong style="display:block;line-height:1.2">${esc(me.shopName || me.name)}</strong><span class="hint">${esc(me.email)}</span></div>`;
+    $('#who').innerHTML = `${avatar(me)}<div><strong style="display:block;line-height:1.2">${esc(me.shopName || me.name)}</strong><span class="hint">${esc(me.email)}</span><div style="margin-top:6px">${verificationBadge('font-size:.7rem')}</div></div>`;
     $('#view-store').href = '/seller?id=' + me._id;
   }
   renderWho();
@@ -49,9 +93,10 @@
       const s = await api('/api/seller/stats');
       const warn = (me.warnings || []).map((w) => `<div class="alert warning">${I.flag.replace('<svg', '<svg width="14" style="vertical-align:-2px"')} <strong>Admin notice:</strong> ${esc(w.reason)}</div>`).join('');
       main.innerHTML = `
-        ${qs('welcome') ? '<div class="alert success">🎉 Welcome to THE OUT FIT! Start by choosing products from our catalog or adding your own listing.</div>' : ''}
+        ${qs('welcome') ? '<div class="alert success">🎉 Welcome to THE OUT FIT! Verify your store with support, then start choosing products or adding listings.</div>' : ''}
+        ${unverifiedBanner()}
         ${warn}
-        <div class="flex between wrap"><div><h1>Hello, ${esc(me.name.split(' ')[0])}</h1><p class="text-2 mb-0">Here's what's happening with your shop.</p></div>
+        <div class="flex between wrap"><div><h1>Hello, ${esc(me.name.split(' ')[0])} ${verificationBadge('vertical-align:middle;margin-left:8px;font-size:.75rem')}</h1><p class="text-2 mb-0">Here's what's happening with your shop.</p></div>
           <div class="flex wrap"><button class="btn btn-gold" id="ov-add">${I.plus} Add listing</button><button class="btn" id="ov-choose">Choose products</button></div></div>
         <div class="stat-grid">
           <div class="stat highlight"><span>Balance</span><strong>${money(s.balance)}</strong></div>
@@ -73,7 +118,7 @@
         </div>
         <h3>Recent orders</h3>
         ${ordersTable(s.orders.slice(0, 5))}`;
-      $('#ov-add').onclick = () => listingForm();
+      $('#ov-add').onclick = () => (me.verified ? listingForm() : openVerificationPrompt());
       bindChart();
       if ($('#go-listings')) $('#go-listings').onclick = (e) => { e.preventDefault(); go('listings'); };
       $('#ov-choose').onclick = () => go('catalog');
@@ -85,6 +130,7 @@
     async listings() {
       const items = await api('/api/seller/products');
       main.innerHTML = `
+        ${unverifiedBanner()}
         <div class="flex between wrap"><div><h1>My listings</h1><p class="text-2">Products listed here appear on the home page and in their category.</p></div>
           <div class="flex wrap"><button class="btn" id="ls-bulk">Bulk upload (CSV)</button><button class="btn" id="ls-choose">Choose from catalog</button><button class="btn btn-gold" id="ls-add">${I.plus} Add listing</button></div></div>
         <div class="table-wrap mt-2"><table>
@@ -98,9 +144,9 @@
               <button class="btn btn-sm btn-danger" data-del="${p._id}">Delete</button></div></td></tr>`).join('') ||
             '<tr><td colspan="7" class="center muted" style="padding:40px">No listings yet. Add your first product!</td></tr>'}</tbody>
         </table></div>`;
-      $('#ls-add').onclick = () => listingForm();
+      $('#ls-add').onclick = () => (me.verified ? listingForm() : openVerificationPrompt());
       $('#ls-choose').onclick = () => go('catalog');
-      $('#ls-bulk').onclick = () => bulkModal();
+      $('#ls-bulk').onclick = () => (me.verified ? bulkModal() : openVerificationPrompt());
       $$('[data-edit]').forEach((b) => (b.onclick = () => listingForm(items.find((p) => p._id === b.dataset.edit))));
       $$('[data-toggle]').forEach((b) => (b.onclick = async () => {
         const fd = new FormData();
@@ -116,6 +162,7 @@
     async catalog() {
       const items = await api('/api/seller/catalog');
       main.innerHTML = `
+        ${unverifiedBanner()}
         <h1>Choose products</h1>
         <p class="text-2">Pick products from our supplier catalog, set your selling price and they'll be listed in your shop instantly. We handle sourcing &amp; shipping.</p>
         <div class="flex wrap mt-2 mb-2">
@@ -138,7 +185,7 @@
                 : `<button class="btn btn-gold btn-sm btn-block mt-1" data-choose="${p._id}" data-cost="${p.price}" data-suggest="${suggested}" data-title="${esc(p.title)}">${I.plus} Choose product</button>`}
             </div></div>`;
         }).join('') || '<p class="muted">No catalog products in this category.</p>';
-        $$('[data-choose]').forEach((b) => (b.onclick = () => chooseModal(b.dataset)));
+        $$('[data-choose]').forEach((b) => (b.onclick = () => (me.verified ? chooseModal(b.dataset) : openVerificationPrompt())));
       };
       draw(items);
       $('#cat-filter').onchange = (e) => draw(e.target.value ? items.filter((p) => p.category?._id === e.target.value) : items);
@@ -247,13 +294,26 @@
         <h1>Settings</h1>
         <div class="grid-2 mt-3" style="gap:24px;align-items:start">
           <form class="card" id="profile-form">
-            <h3>Shop profile</h3>
+            <div class="flex between wrap" style="align-items:center;margin-bottom:14px">
+              <h3 style="margin:0">Shop profile</h3>
+              ${verificationBadge()}
+            </div>
+            <div class="flex wrap" style="align-items:center;gap:14px;margin-bottom:16px">
+              <div id="pf-avatar-wrap">${avatar(me)}</div>
+              <div>
+                <label class="btn btn-sm btn-gold" style="cursor:pointer">
+                  Upload shop photo
+                  <input type="file" id="pf-avatar-file" accept="image/*" hidden>
+                </label>
+                <div class="hint mt-1">JPG, PNG, WEBP · auto-resized</div>
+              </div>
+            </div>
             <div class="field"><label>Full name</label><input class="input" name="name" value="${esc(me.name)}"></div>
             <div class="field"><label>Shop name</label><input class="input" name="shopName" value="${esc(me.shopName || '')}"></div>
             <div class="field"><label>Bio</label><textarea class="input" name="bio" maxlength="500">${esc(me.bio || '')}</textarea></div>
             <div class="grid-2"><div class="field"><label>Country</label><input class="input" name="country" value="${esc(me.country || '')}"></div>
             <div class="field"><label>Phone</label><input class="input" name="phone" value="${esc(me.phone || '')}"></div></div>
-            <div class="field"><label>Avatar image URL</label><input class="input" name="avatar" value="${esc(me.avatar || '')}" placeholder="https://…"></div>
+            <div class="field"><label>Avatar image URL (optional)</label><input class="input" id="pf-avatar-url" name="avatar" value="${esc(me.avatar || '')}" placeholder="https://…"></div>
             <button class="btn btn-gold" id="save-profile">Save profile</button>
           </form>
           <div>
@@ -280,6 +340,23 @@
           renderWho();
           toast('Saved', 'success');
         } catch (err) { toast(err.message, 'error'); }
+      };
+      $('#pf-avatar-file').onchange = async (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        try {
+          const compressed = await TOF.compressImage(f, 600, 0.85);
+          const fd = new FormData();
+          fd.append('avatar', compressed);
+          const r = await api('/api/auth/avatar', { method: 'POST', body: fd });
+          me = r.user;
+          $('#pf-avatar-wrap').innerHTML = avatar(me);
+          $('#pf-avatar-url').value = me.avatar || '';
+          renderWho();
+          toast('Shop photo updated!', 'success');
+        } catch (err) {
+          toast(err.message, 'error');
+        }
       };
       $('#profile-form').onsubmit = save($('#profile-form'));
       $('#payout-form').onsubmit = save($('#payout-form'));

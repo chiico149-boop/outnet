@@ -4,6 +4,8 @@ const ChatThread = require('../models/ChatThread');
 const rateLimit = require('../middleware/rateLimit');
 const mailer = require('../utils/mailer');
 const { validEmail } = require('../utils/payments');
+const upload = require('../middleware/upload');
+const { saveImages } = require('../utils/images');
 
 const router = express.Router();
 const VID = /^[A-Za-z0-9_-]{24,64}$/;
@@ -11,13 +13,23 @@ const MAX_MESSAGES = 400;
 
 const clean = (v, n) => String(v || '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').trim().slice(0, n);
 
-// POST /api/chat/send { vid, text, name?, email?, page?, website(honeypot) }
-router.post('/send', async (req, res) => {
+function optionalImage(req, res, next) {
+  if (req.is('multipart/form-data')) {
+    return upload.single('image')(req, res, (err) => {
+      if (err) return res.status(400).json({ message: err.message });
+      next();
+    });
+  }
+  next();
+}
+
+// POST /api/chat/send { vid, text?, image?, name?, email?, page?, website(honeypot) }
+router.post('/send', optionalImage, async (req, res) => {
   const { vid, website } = req.body;
   if (website) return res.json({ ok: true, total: 0 }); // bot
   if (!VID.test(String(vid || ''))) return res.status(400).json({ message: 'Chat session invalid. Please refresh the page.' });
   const text = clean(req.body.text, 1000);
-  if (!text) return res.status(400).json({ message: 'Please type a message' });
+  if (!text && !req.file) return res.status(400).json({ message: 'Please type a message or attach an image' });
 
   const ip = rateLimit.clientIp(req);
   for (const [key, max] of [['chat:' + vid, 40], ['chatip:' + ip, 120]]) {
@@ -35,7 +47,12 @@ router.post('/send', async (req, res) => {
     if (email && !validEmail(email)) return res.status(400).json({ message: 'Please enter a valid email (or leave it empty)' });
     thread = new ChatThread({ vid, name, email, ip, page: clean(req.body.page, 200) });
   }
-  thread.messages.push({ from: 'visitor', text });
+  let image = '';
+  if (req.file) {
+    const [url] = await saveImages([req.file]);
+    image = url;
+  }
+  thread.messages.push({ from: 'visitor', text, image });
   if (thread.messages.length > MAX_MESSAGES) thread.messages = thread.messages.slice(-MAX_MESSAGES);
   thread.adminUnread += 1;
   thread.status = 'open';
@@ -43,16 +60,17 @@ router.post('/send', async (req, res) => {
   await thread.save();
 
   if (isNew && process.env.ADMIN_EMAIL) {
+    const preview = text || '[Image attachment]';
     mailer.safe(() =>
       mailer.send({
         to: process.env.ADMIN_EMAIL,
         subject: `New live chat from ${thread.name}`,
-        html: mailer.layout('New live chat', `<p style="font-size:15px"><strong>${thread.name.replace(/</g, '&lt;')}</strong> says:</p><div style="background:#faf6f0;border-radius:10px;padding:16px;white-space:pre-wrap">${text.replace(/</g, '&lt;')}</div><p style="font-size:13px;color:#8a8178">Answer from the admin panel → Live chat.</p>`),
-        text: `${thread.name}: ${text}`,
+        html: mailer.layout('New live chat', `<p style="font-size:15px"><strong>${thread.name.replace(/</g, '&lt;')}</strong> says:</p><div style="background:#faf6f0;border-radius:10px;padding:16px;white-space:pre-wrap">${preview.replace(/</g, '&lt;')}</div><p style="font-size:13px;color:#8a8178">Answer from the admin panel → Live chat.</p>`),
+        text: `${thread.name}: ${preview}`,
       })
     );
   }
-  res.status(201).json({ ok: true, total: thread.messages.length });
+  res.status(201).json({ ok: true, total: thread.messages.length, image });
 });
 
 // GET /api/chat/poll?vid=&after=N  -> messages after index N
@@ -67,7 +85,7 @@ router.get('/poll', async (req, res) => {
     exists: true,
     status: thread.status,
     total: thread.messages.length,
-    messages: thread.messages.slice(after).map((m) => ({ from: m.from, text: m.text, at: m.at })),
+    messages: thread.messages.slice(after).map((m) => ({ from: m.from, text: m.text || '', image: m.image || '', at: m.at })),
   });
 });
 

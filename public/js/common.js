@@ -320,7 +320,7 @@ const TOF = (() => {
     if (!document.getElementById('tof-chat-js')) {
       const s = document.createElement('script');
       s.id = 'tof-chat-js';
-      s.src = '/js/chat.js';
+      s.src = '/js/chat.js?v=20261223';
       s.defer = true;
       document.body.appendChild(s);
     }

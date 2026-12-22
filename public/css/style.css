@@ -623,3 +623,16 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.02); }
 .tabs { scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
 
+/* ===== Verification badge (off) & Chat images ===== */
+.verify-badge-off { cursor: pointer; opacity: .55; border: 1px dashed var(--border-strong); color: var(--muted); transition: opacity .2s, border-color .2s; }
+.verify-badge-off:hover { opacity: .9; border-color: var(--gold); color: var(--text); }
+.chat-img { display: block; max-width: 220px; max-height: 220px; border-radius: 10px; object-fit: cover; margin-bottom: 6px; cursor: pointer; }
+.chat-img:last-child { margin-bottom: 0; }
+.chat-attach { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text-2); display: grid; place-items: center; cursor: pointer; flex-shrink: 0; transition: border-color .2s, color .2s; }
+.chat-attach:hover { border-color: var(--gold); color: var(--gold); }
+.chat-attach svg { width: 19px; height: 19px; }
+.chat-preview { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
+.chat-preview img { width: 38px; height: 38px; border-radius: 6px; object-fit: cover; }
+.chat-preview .hint { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 0; }
+
+

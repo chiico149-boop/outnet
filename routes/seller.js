@@ -15,6 +15,16 @@ const { requireSeller } = require('../middleware/auth');
 const router = express.Router();
 router.use(requireSeller);
 
+const requireVerifiedSeller = (req, res, next) => {
+  if (!req.user.verified) {
+    return res.status(403).json({
+      message: 'Your store must be verified before you can list products. Click your verification badge to contact support.',
+      unverified: true,
+    });
+  }
+  next();
+};
+
 const isId = (id) => mongoose.isValidObjectId(id);
 const list = (v) =>
   String(v || '')
@@ -56,7 +66,7 @@ router.get('/stats', async (req, res) => {
 });
 
 // POST /api/seller/products/bulk  { rows: [{ title, price, compare_price, category, description, image_url, sizes, colors, stock }] }
-router.post('/products/bulk', async (req, res) => {
+router.post('/products/bulk', requireVerifiedSeller, async (req, res) => {
   const rows = Array.isArray(req.body.rows) ? req.body.rows.slice(0, 100) : [];
   if (!rows.length) return res.status(400).json({ message: 'No rows to import' });
   const cats = await Category.find().lean();
@@ -109,7 +119,7 @@ router.get('/products', async (req, res) => {
 });
 
 // POST /api/seller/products  (multipart: images[] + fields)
-router.post('/products', upload.array('images', 6), async (req, res) => {
+router.post('/products', requireVerifiedSeller, upload.array('images', 6), async (req, res) => {
   try {
     const { title, description, price, comparePrice, category, stock, sizes, colors, imageUrls } = req.body;
     if (!title || title.trim().length < 3) throw new Error('Title must be at least 3 characters');
@@ -194,7 +204,7 @@ router.get('/catalog', async (req, res) => {
 });
 
 // POST /api/seller/catalog/:id/choose  { price }
-router.post('/catalog/:id/choose', async (req, res) => {
+router.post('/catalog/:id/choose', requireVerifiedSeller, async (req, res) => {
   if (!isId(req.params.id)) return res.status(404).json({ message: 'Catalog product not found' });
   const src = await Product.findOne({ _id: req.params.id, isCatalog: true, status: 'active' });
   if (!src) return res.status(404).json({ message: 'Catalog product not found' });

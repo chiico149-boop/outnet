@@ -11,7 +11,8 @@ const chatThreadSchema = new mongoose.Schema(
       {
         _id: false,
         from: { type: String, enum: ['visitor', 'admin'], required: true },
-        text: { type: String, required: true, maxlength: 1500 },
+        text: { type: String, default: '', maxlength: 1500 },
+        image: { type: String, default: '' },
         at: { type: Date, default: Date.now },
       },
     ],

@@ -37,7 +37,9 @@
         <div class="store-head">
           ${avatar(s)}
           <div class="grow">
-            ${s.verified ? `<span class="pill">${I.check.replace('<svg', '<svg width="12"')} Verified seller</span>` : ''}
+            ${s.verified
+              ? `<span class="pill">${I.check.replace('<svg', '<svg width="12"')} Verified seller</span>`
+              : `<button type="button" class="pill neutral verify-badge-off" id="unverified-badge" title="Store not verified — click for details">${I.check.replace('<svg', '<svg width="12"')} Verified seller</button>`}
             ${s.sales >= 1000 ? `<span class="pill success" style="margin-left:6px">1K+ Orders</span>` : ''}
             <h1 style="margin:10px 0 4px;font-size:2.4rem">${esc(s.shopName)}</h1>
             <p class="text-2 mb-0" style="max-width:640px">${esc(s.bio || 'Welcome to my shop!')}</p>
@@ -57,6 +59,24 @@
         </section>
       </div>`;
     reveal();
+
+    if ($('#unverified-badge')) {
+      $('#unverified-badge').onclick = () => modal('Store Verification Required', `
+        <p class="text-2">This store is <strong style="color:var(--text)">not verified yet</strong>.</p>
+        <p class="text-2">If you own this store, please contact <strong style="color:var(--text)">THE OUT FIT Support</strong> in live chat so our team can review and approve your store.</p>
+        <div class="flex wrap mt-3" style="justify-content:flex-end;gap:10px">
+          <button type="button" class="btn" data-close>Close</button>
+          <button type="button" class="btn btn-gold" id="sp-open-chat">Open Support Chat</button>
+        </div>`, {
+        onOpen: (m, close) => {
+          m.querySelector('#sp-open-chat').onclick = () => {
+            close();
+            if (window.TOFChat) window.TOFChat.open({ text: 'Hello Support, I would like to verify my store: ' + (s.shopName || s.name) });
+            else document.getElementById('chat-fab')?.click();
+          };
+        },
+      });
+    }
 
     $('#report-seller-btn').onclick = () => modal('Report this seller', `
       <form id="report-form">

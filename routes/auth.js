@@ -6,6 +6,8 @@ const { SELLER_COOKIE, ADMIN_COOKIE, signToken, setAuthCookie, requireSeller } =
 const { validEmail } = require('../utils/payments');
 const rateLimit = require('../middleware/rateLimit');
 const mailer = require('../utils/mailer');
+const upload = require('../middleware/upload');
+const { saveImages, deleteImages } = require('../utils/images');
 
 const router = express.Router();
 
@@ -126,6 +128,22 @@ router.put('/profile', requireSeller, async (req, res) => {
   if (usdtAddress !== undefined) u.payout.usdtAddress = String(usdtAddress).slice(0, 120);
   await u.save();
   res.json({ user: sellerDTO(u) });
+});
+
+// POST /api/auth/avatar  (upload shop profile photo)
+router.post('/avatar', requireSeller, (req, res, next) => {
+  upload.single('avatar')(req, res, (err) => {
+    if (err) return res.status(400).json({ message: err.message });
+    next();
+  });
+}, async (req, res) => {
+  if (!req.file) return res.status(400).json({ message: 'Please choose an image file' });
+  const [url] = await saveImages([req.file]);
+  const old = req.user.avatar;
+  req.user.avatar = url;
+  await req.user.save();
+  if (old && old !== url) deleteImages([old]).catch(() => {});
+  res.json({ user: sellerDTO(req.user), avatar: url });
 });
 
 // PUT /api/auth/password

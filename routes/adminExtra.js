@@ -9,6 +9,8 @@ const Subscriber = require('../models/Subscriber');
 const Message = require('../models/Message');
 const ChatThread = require('../models/ChatThread');
 const { requireAdmin } = require('../middleware/auth');
+const upload = require('../middleware/upload');
+const { saveImages } = require('../utils/images');
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -210,7 +212,7 @@ router.get('/chats', async (req, res) => {
         unread: t.adminUnread || 0,
         count: t.messages.length,
         lastMessageAt: t.lastMessageAt,
-        preview: last ? (last.from === 'admin' ? 'You: ' : '') + last.text.slice(0, 90) : '',
+        preview: last ? (last.from === 'admin' ? 'You: ' : '') + (last.text ? last.text.slice(0, 90) : '[Image]') : '',
       };
     })
   );
@@ -224,17 +226,32 @@ router.get('/chats/:id', async (req, res) => {
   res.json({ _id: t._id, name: t.name, email: t.email, status: t.status, page: t.page, createdAt: t.createdAt, messages: t.messages });
 });
 
-router.post('/chats/:id/reply', async (req, res) => {
+function optionalAdminImage(req, res, next) {
+  if (req.is('multipart/form-data')) {
+    return upload.single('image')(req, res, (err) => {
+      if (err) return res.status(400).json({ message: err.message });
+      next();
+    });
+  }
+  next();
+}
+
+router.post('/chats/:id/reply', optionalAdminImage, async (req, res) => {
   if (!isId(req.params.id)) return res.status(404).json({ message: 'Chat not found' });
   const text = String(req.body.text || '').trim().slice(0, 1500);
-  if (!text) return res.status(400).json({ message: 'Type your answer first' });
+  if (!text && !req.file) return res.status(400).json({ message: 'Type your answer or attach an image first' });
+  let image = '';
+  if (req.file) {
+    const [url] = await saveImages([req.file]);
+    image = url;
+  }
   const t = await ChatThread.findByIdAndUpdate(
     req.params.id,
-    { $push: { messages: { from: 'admin', text, at: new Date() } }, $set: { adminUnread: 0, lastMessageAt: new Date(), status: 'open' } },
+    { $push: { messages: { from: 'admin', text, image, at: new Date() } }, $set: { adminUnread: 0, lastMessageAt: new Date(), status: 'open' } },
     { new: true }
   );
   if (!t) return res.status(404).json({ message: 'Chat not found' });
-  res.json({ ok: true, total: t.messages.length });
+  res.json({ ok: true, total: t.messages.length, image });
 });
 
 router.post('/chats/:id/close', async (req, res) => {

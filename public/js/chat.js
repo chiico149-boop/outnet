@@ -12,7 +12,7 @@
     vid = [...a].map((b) => b.toString(16).padStart(2, '0')).join('');
     localStorage.setItem('tof_chat_vid', vid);
   }
-  const state = { open: false, total: 0, seen: parseInt(localStorage.getItem('tof_chat_seen') || '0', 10) || 0, exists: localStorage.getItem('tof_chat_has') === '1', msgs: [], timer: null, sending: false };
+  const state = { open: false, total: 0, seen: parseInt(localStorage.getItem('tof_chat_seen') || '0', 10) || 0, exists: localStorage.getItem('tof_chat_has') === '1', msgs: [], timer: null, sending: false, file: null, previewUrl: '' };
 
   const stack = document.createElement('div');
   stack.className = 'fab-stack';
@@ -43,7 +43,16 @@
         <input class="input" id="chat-name" placeholder="Your name *" maxlength="80">
         <input class="input" id="chat-email" type="email" placeholder="Email (optional, for replies)" maxlength="160">
       </div>
+      <div class="chat-preview hidden" id="chat-preview">
+        <img id="chat-prev-img" alt="Selected attachment">
+        <span class="hint" id="chat-prev-name"></span>
+        <button type="button" class="icon-btn" id="chat-prev-rm" aria-label="Remove image" style="width:26px;height:26px">×</button>
+      </div>
       <div class="chat-row">
+        <label class="chat-attach" title="Upload image" aria-label="Upload image">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+          <input type="file" id="chat-file" accept="image/*" hidden>
+        </label>
         <input class="input" id="chat-text" placeholder="Type your message…" maxlength="1000">
         <button class="chat-send" id="chat-send" aria-label="Send"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4 21 12 3.4 3.6l-.1 6.5L15 12 3.3 13.9z"/></svg></button>
       </div>
@@ -54,12 +63,24 @@
   const body = $('#chat-body');
   const timeOf = (d) => new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
+  function clearAttachment() {
+    state.file = null;
+    if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+    state.previewUrl = '';
+    $('#chat-file').value = '';
+    $('#chat-preview').classList.add('hidden');
+  }
+
   function render() {
-    const greeting = `<div class="msg them"><div class="bubble">Hi 👋 Welcome to THE OUT FIT! How can we help you today? Ask us about products, orders, shipping or payments.</div></div>`;
+    const greeting = `<div class="msg them"><div class="bubble">Hi 👋 Welcome to THE OUT FIT! How can we help you today? Ask us about products, store verification, orders, or payments. You can also send images here.</div></div>`;
     body.innerHTML =
       greeting +
       state.msgs
-        .map((m) => `<div class="msg ${m.from === 'admin' ? 'them' : 'me'}"><div class="bubble">${esc(m.text).replace(/\n/g, '<br>')}</div><span class="t">${m.from === 'admin' ? 'Support · ' : ''}${m.at ? timeOf(m.at) : ''}</span></div>`)
+        .map((m) => {
+          const imgHtml = m.image ? `<a href="${esc(m.image)}" target="_blank" rel="noopener"><img class="chat-img" src="${esc(m.image)}" alt="Attachment" loading="lazy"></a>` : '';
+          const txtHtml = m.text ? `<div>${esc(m.text).replace(/\n/g, '<br>')}</div>` : '';
+          return `<div class="msg ${m.from === 'admin' ? 'them' : 'me'}"><div class="bubble">${imgHtml}${txtHtml}</div><span class="t">${m.from === 'admin' ? 'Support · ' : ''}${m.at ? timeOf(m.at) : ''}</span></div>`;
+        })
         .join('');
     body.scrollTop = body.scrollHeight;
     $('#chat-intro').style.display = state.exists || state.msgs.length ? 'none' : 'grid';
@@ -125,12 +146,27 @@
   document.addEventListener('keydown', (e) => e.key === 'Escape' && state.open && openPanel(false));
   document.addEventListener('visibilitychange', schedule);
 
+  $('#chat-file').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    if (!f.type.startsWith('image/')) return toast('Please choose an image file', 'error');
+    const compressed = await TOF.compressImage(f, 1200, 0.82);
+    clearAttachment();
+    state.file = compressed;
+    state.previewUrl = URL.createObjectURL(compressed);
+    $('#chat-prev-img').src = state.previewUrl;
+    $('#chat-prev-name').textContent = f.name;
+    $('#chat-preview').classList.remove('hidden');
+  });
+  $('#chat-prev-rm').addEventListener('click', clearAttachment);
+
   $('#chat-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     if (state.sending) return;
     const input = $('#chat-text');
     const text = input.value.trim();
-    if (!text) return;
+    const file = state.file;
+    if (!text && !file) return;
     const name = $('#chat-name').value.trim();
     if (!state.exists && name.length < 2) {
       toast('Please enter your name to start the chat', 'error');
@@ -139,15 +175,29 @@
     state.sending = true;
     $('#chat-send').disabled = true;
     try {
-      await api('/api/chat/send', {
-        method: 'POST',
-        body: { vid, text, name, email: $('#chat-email').value.trim(), page: location.pathname + location.search, website: '' },
-      });
+      let res;
+      if (file) {
+        const fd = new FormData();
+        fd.append('vid', vid);
+        fd.append('text', text);
+        fd.append('name', name);
+        fd.append('email', $('#chat-email').value.trim());
+        fd.append('page', location.pathname + location.search);
+        fd.append('website', '');
+        fd.append('image', file);
+        res = await api('/api/chat/send', { method: 'POST', body: fd });
+      } else {
+        res = await api('/api/chat/send', {
+          method: 'POST',
+          body: { vid, text, name, email: $('#chat-email').value.trim(), page: location.pathname + location.search, website: '' },
+        });
+      }
       if (name) localStorage.setItem('tof_chat_name', name);
       state.exists = true;
       localStorage.setItem('tof_chat_has', '1');
-      state.msgs.push({ from: 'visitor', text, at: new Date().toISOString() });
+      state.msgs.push({ from: 'visitor', text, image: res.image || '', at: new Date().toISOString() });
       input.value = '';
+      clearAttachment();
       render();
       markSeen();
       schedule();
@@ -159,6 +209,15 @@
       input.focus();
     }
   });
+
+  window.TOFChat = {
+    open(prefill = {}) {
+      if (prefill.name && !$('#chat-name').value) $('#chat-name').value = prefill.name;
+      if (prefill.email && !$('#chat-email').value) $('#chat-email').value = prefill.email;
+      if (prefill.text && !$('#chat-text').value) $('#chat-text').value = prefill.text;
+      openPanel(true);
+    },
+  };
 
   // WhatsApp button (only when the owner configured WHATSAPP_NUMBER)
   fetch('/api/site-config')

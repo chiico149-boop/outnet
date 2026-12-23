@@ -73,7 +73,7 @@
     if (t.method === 'deposit') return t.type === 'adjustment' ? 'Balance adjustment' : 'Deposit done';
     if (t.method === 'card') return `${esc(d.cardBrand || 'Card')} •••• ${esc(d.cardLast4 || '')}`;
     if (t.method === 'paypal') return `PayPal · ${esc(d.paypalEmail || '')}`;
-    if (t.method === 'usdt') return `USDT ${esc(d.network || '')} · <span title="${esc(d.address || d.txHash)}">${esc((d.txHash || d.address || '').slice(0, 14))}…</span>`;
+    if (t.method === 'usdt') return `USDT ${esc(d.network || '')} · <span title="${esc(d.address || d.txHash)}">${esc((d.txHash || d.address || '').slice(0, 14))}…</span>${d.receipt ? ` · <a href="${esc(d.receipt)}" target="_blank" rel="noopener" style="color:var(--gold);text-decoration:underline">View receipt</a>` : ''}`;
     if (t.method === 'order') return 'Order ' + esc(d.orderId || '');
     return esc(t.note || 'Admin');
   };
@@ -474,10 +474,22 @@
           ${(mode === 'deposit' ? (w.depositNetworks?.length ? w.depositNetworks : ['TRC20']) : ['TRC20', 'ERC20', 'BEP20']).map((n) => `<option value="${n}" ${(mode === 'withdraw' && w.payout?.usdtNetwork === n) ? 'selected' : ''}>USDT · ${n} ${n === 'TRC20' ? '(Tron)' : n === 'ERC20' ? '(Ethereum)' : '(BNB Smart Chain)'}</option>`).join('')}
         </select></div>
         ${mode === 'deposit'
-          ? `<div class="usdt-box usdt-addr-only" id="usdt-box"></div>`
+          ? `<div class="usdt-box usdt-addr-only" id="usdt-box"></div>
+             <div class="field mt-2">
+               <label for="w-receipt">Upload transfer receipt (photo) *</label>
+               <label class="dropzone" id="w-receipt-zone" style="padding:14px;cursor:pointer">
+                 <div id="w-receipt-label">Click to upload photo of your USDT transfer</div>
+                 <input type="file" id="w-receipt" accept="image/*" hidden>
+               </label>
+               <div id="w-receipt-prev" class="mt-1 hidden" style="display:flex;align-items:center;gap:10px">
+                 <img id="w-receipt-img" style="width:54px;height:54px;object-fit:cover;border-radius:8px;border:1px solid var(--border)" alt="Receipt preview">
+                 <span class="hint" id="w-receipt-name"></span>
+               </div>
+             </div>`
           : `<div class="field"><label for="u-addr">Your USDT wallet address</label><input class="input" id="u-addr" required value="${esc(w.payout?.usdtAddress || '')}" placeholder="T… (TRC20) or 0x… (ERC20/BEP20)"></div>
              <p class="hint">⚠ Make sure the address matches the selected network, otherwise funds may be lost.</p>`}
         <button class="btn btn-gold btn-lg btn-block" id="wallet-submit">${submitLabel}</button>`;
+      let receiptFile = null;
       if (mode === 'deposit') {
         const showAddr = () => {
           const net = $('#u-net').value;
@@ -491,14 +503,35 @@
         };
         $('#u-net').onchange = showAddr;
         showAddr();
+        $('#w-receipt').onchange = async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          receiptFile = await TOF.compressImage(file, 1200, 0.85);
+          $('#w-receipt-img').src = URL.createObjectURL(receiptFile);
+          $('#w-receipt-name').textContent = file.name;
+          $('#w-receipt-prev').classList.remove('hidden');
+          $('#w-receipt-label').textContent = 'Change receipt photo';
+        };
       }
     }
 
     f.onsubmit = async (e) => {
       e.preventDefault();
-      const body = { method, amount: $('#w-amount').value };
-      if (method === 'paypal') body.paypalEmail = $('#pp-email').value;
-      if (method === 'usdt') { body.network = $('#u-net').value; if (mode === 'withdraw') body.address = $('#u-addr').value; }
+      let body;
+      if (mode === 'deposit' && method === 'usdt') {
+        const file = f.querySelector('#w-receipt')?.files?.[0];
+        if (!file) return toast('Please upload a photo of your USDT transfer receipt', 'error');
+        const compressed = await TOF.compressImage(file, 1200, 0.85);
+        body = new FormData();
+        body.append('method', method);
+        body.append('amount', $('#w-amount').value);
+        body.append('network', $('#u-net').value);
+        body.append('receipt', compressed);
+      } else {
+        body = { method, amount: $('#w-amount').value };
+        if (method === 'paypal') body.paypalEmail = $('#pp-email').value;
+        if (method === 'usdt') { body.network = $('#u-net').value; if (mode === 'withdraw') body.address = $('#u-addr').value; }
+      }
       const btn = $('#wallet-submit'); btn.disabled = true;
       try {
         const r = await api('/api/wallet/' + mode, { method: 'POST', body });

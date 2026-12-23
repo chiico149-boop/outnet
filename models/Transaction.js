@@ -18,6 +18,7 @@ const transactionSchema = new mongoose.Schema(
       network: String,
       address: String,
       txHash: String,
+      receipt: String,
       orderId: String,
     },
     note: { type: String, default: '' },

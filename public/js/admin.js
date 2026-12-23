@@ -11,7 +11,7 @@
     const d = t.details || {};
     if (t.method === 'card') return `${esc(d.cardBrand || 'Card')} •••• ${esc(d.cardLast4 || '')}<div class="hint">${esc(d.cardName || '')}</div>`;
     if (t.method === 'paypal') return `PayPal<div class="hint">${esc(d.paypalEmail || '')}</div>`;
-    if (t.method === 'usdt') return `USDT ${esc(d.network || '')}<div class="hint" style="word-break:break-all;max-width:260px">${t.type === 'withdraw' ? 'To: ' + esc(d.address || '') : (d.txHash ? 'TX: ' + esc(d.txHash) : 'To: ' + esc(d.address || ''))}</div>`;
+    if (t.method === 'usdt') return `USDT ${esc(d.network || '')}<div class="hint" style="word-break:break-all;max-width:260px">${t.type === 'withdraw' ? 'To: ' + esc(d.address || '') : (d.txHash ? 'TX: ' + esc(d.txHash) : 'To: ' + esc(d.address || ''))}</div>${d.receipt ? `<div style="margin-top:4px"><a href="${esc(d.receipt)}" target="_blank" rel="noopener" style="color:var(--gold);text-decoration:underline;font-size:.8rem">View transfer receipt</a></div>` : ''}`;
     if (t.method === 'order') return 'Order ' + esc(d.orderId || '');
     return esc(t.note || 'Admin');
   };

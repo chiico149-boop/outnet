@@ -6,6 +6,8 @@ const User = require('../models/User');
 const { requireSeller } = require('../middleware/auth');
 const { NETWORKS, validUsdtAddress, validEmail, depositAddresses, depositNetworks } = require('../utils/payments');
 const { computeSellerStats } = require('../utils/sellerStats');
+const upload = require('../middleware/upload');
+const { saveImages } = require('../utils/images');
 
 const router = express.Router();
 
@@ -81,9 +83,19 @@ router.get('/qr/:network', async (req, res) => {
   res.json({ address: addr, qr: dataUrl });
 });
 
+function optionalReceipt(req, res, next) {
+  if (req.is('multipart/form-data')) {
+    return upload.single('receipt')(req, res, (err) => {
+      if (err) return res.status(400).json({ message: err.message });
+      next();
+    });
+  }
+  next();
+}
+
 // POST /api/wallet/deposit
-// body: { method: 'paypal'|'usdt', amount, paypalEmail, network }
-router.post('/deposit', async (req, res) => {
+// body: { method: 'paypal'|'usdt', amount, paypalEmail, network, receipt(file) }
+router.post('/deposit', optionalReceipt, async (req, res) => {
   const { method } = req.body;
   const amount = money(req.body.amount);
   if (amount < MIN_DEPOSIT) return res.status(400).json({ message: `Minimum deposit is $${MIN_DEPOSIT}` });
@@ -96,8 +108,11 @@ router.post('/deposit', async (req, res) => {
   } else if (method === 'usdt') {
     const { network } = req.body;
     if (!depositNetworks().includes(network)) return res.status(400).json({ message: 'Choose a USDT network' });
+    if (!req.file) return res.status(400).json({ message: 'Please upload your USDT transfer receipt photo' });
+    const [receiptUrl] = await saveImages([req.file]);
     details.network = network;
     details.address = depositAddresses()[network];
+    details.receipt = receiptUrl;
   } else {
     return res.status(400).json({ message: 'Choose a payment method' });
   }

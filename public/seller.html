@@ -20,22 +20,26 @@
 </head>
 <body>
   <main id="store-root"><div class="store-banner"></div></main>
-  <script src="/js/common.js"></script>
+  <script src="/js/common.js?v=20261223b"></script>
   <script>
   (async () => {
-    const { I, $, esc, date, api, stars, avatar, productCard, cacheProducts, renderLayout, reveal, qs, toast, modal } = TOF;
+    const { I, $, esc, date, api, stars, avatar, productCard, cacheProducts, renderLayout, reveal, qs, toast, modal, getSession, compressImage } = TOF;
     await renderLayout();
     let data;
     try { data = await api('/api/sellers/' + qs('id')); }
     catch { $('#store-root').innerHTML = `<div class="container empty">${I.store}<h1>Seller not found</h1><a class="btn mt-2" href="/">Go home</a></div>`; return; }
-    const { seller: s, products } = data;
+    const [{ seller: s, products }, sess] = await Promise.all([Promise.resolve(data), getSession()]);
+    const isOwner = !!(sess?.seller && String(sess.seller._id) === String(s._id));
     document.title = (s.shopName || s.name) + ' — THE OUT FIT';
     cacheProducts(products);
     $('#store-root').innerHTML = `
       <div class="store-banner"></div>
       <div class="container">
         <div class="store-head">
-          ${avatar(s)}
+          <div style="display:flex;flex-direction:column;align-items:center;gap:8px;flex-shrink:0">
+            <div id="sp-avatar-box">${avatar(s)}</div>
+            ${isOwner ? `<label class="btn btn-sm btn-gold" style="cursor:pointer;font-size:.75rem;padding:5px 10px">Upload photo<input type="file" id="sp-avatar-file" accept="image/*" hidden></label>` : ''}
+          </div>
           <div class="grow">
             ${s.verified
               ? `<span class="pill">${I.check.replace('<svg', '<svg width="12"')} Verified seller</span>`
@@ -59,6 +63,24 @@
         </section>
       </div>`;
     reveal();
+
+    if ($('#sp-avatar-file')) {
+      $('#sp-avatar-file').onchange = async (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        try {
+          const compressed = await compressImage(f, 600, 0.85);
+          const fd = new FormData();
+          fd.append('avatar', compressed);
+          const r = await api('/api/auth/avatar', { method: 'POST', body: fd });
+          s.avatar = r.avatar;
+          $('#sp-avatar-box').innerHTML = avatar(s);
+          toast('Shop profile photo updated!', 'success');
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      };
+    }
 
     if ($('#unverified-badge')) {
       $('#unverified-badge').onclick = () => modal('Store Verification Required', `

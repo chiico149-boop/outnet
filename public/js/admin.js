@@ -11,7 +11,7 @@
     const d = t.details || {};
     if (t.method === 'card') return `${esc(d.cardBrand || 'Card')} •••• ${esc(d.cardLast4 || '')}<div class="hint">${esc(d.cardName || '')}</div>`;
     if (t.method === 'paypal') return `PayPal<div class="hint">${esc(d.paypalEmail || '')}</div>`;
-    if (t.method === 'usdt') return `USDT ${esc(d.network || '')}<div class="hint" style="word-break:break-all;max-width:260px">${t.type === 'withdraw' ? 'To: ' + esc(d.address || '') : (d.txHash ? 'TX: ' + esc(d.txHash) : 'To: ' + esc(d.address || ''))}</div>${d.receipt ? `<div style="margin-top:4px"><a href="${esc(d.receipt)}" target="_blank" rel="noopener" style="color:var(--gold);text-decoration:underline;font-size:.8rem">View transfer receipt</a></div>` : ''}`;
+    if (t.method === 'usdt') return `USDT ${esc(d.network || '')}<div class="hint" style="word-break:break-all;max-width:260px">${t.type === 'withdraw' ? 'To: ' + esc(d.address || '') : (d.txHash ? 'TX: ' + esc(d.txHash) : 'To: ' + esc(d.address || ''))}</div>${d.receipt ? `<div style="margin-top:6px;display:flex;align-items:center;gap:8px"><button type="button" data-receipt="${esc(d.receipt)}" style="padding:0;border:1px solid var(--border-strong);border-radius:8px;overflow:hidden;background:transparent;cursor:pointer" title="Click to enlarge receipt"><img src="${esc(d.receipt)}" alt="Transfer receipt" style="width:52px;height:52px;object-fit:cover;display:block"></button><button type="button" class="btn btn-sm" data-receipt="${esc(d.receipt)}">View photo</button></div>` : ''}`;
     if (t.method === 'order') return 'Order ' + esc(d.orderId || '');
     return esc(t.note || 'Admin');
   };
@@ -304,6 +304,17 @@
       try { await api(`/api/admin/transactions/${b.dataset.reject}/reject`, { method: 'POST' }); toast('Rejected', 'success'); reload(); } catch (e) { toast(e.message, 'error'); }
     }));
   }
+
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-receipt]');
+    if (!b) return;
+    const src = b.dataset.receipt;
+    modal('Deposit transfer receipt', `
+      <div style="text-align:center">
+        <img src="${esc(src)}" alt="Deposit transfer receipt" style="max-width:100%;max-height:70vh;border-radius:12px;border:1px solid var(--border)">
+        <div class="mt-2"><a href="${esc(src)}" target="_blank" rel="noopener" class="btn btn-sm">Open full image in new tab</a></div>
+      </div>`, { wide: true });
+  });
 
   const tabs = {
     async dashboard() {

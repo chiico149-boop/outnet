@@ -2,7 +2,7 @@
 // Supported methods: PayPal and USDT (card payments removed).
 
 // Default USDT TRC20 deposit wallet (can be overridden with the USDT_TRC20 environment variable)
-const DEFAULT_TRC20 = 'TJAmBhkPcgF26FasQ1VwYbKygcL2z5ndZt';
+const DEFAULT_TRC20 = 'TE4p4g4i3mEC7QDXWQYU5VqahwcT35w2vo';
 
 const NETWORKS = ['TRC20', 'ERC20', 'BEP20'];
 

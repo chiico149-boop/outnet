@@ -689,7 +689,7 @@
     async sellerchat(preselectId = '') {
       let activeId = preselectId || null;
       let shown = -1;
-      main.innerHTML = `<div class="flex between wrap"><div><h1>Seller chat</h1><p class="text-2">Send direct messages to any seller account. They receive a notification and can reply right after logging in.</p></div></div>
+      main.innerHTML = `<div class="flex between wrap"><div><h1>Seller chat</h1><p class="text-2">Send direct messages to any seller account. Messages appear in their support chat icon with a live ring notification as THE OUT FIT.</p></div></div>
         <div class="chat-admin mt-2"><div class="chat-list" id="schat-list"><p class="muted center" style="padding:24px">Loading…</p></div>
         <div class="chat-view" id="schat-view"><div class="center muted" style="margin:auto;padding:30px">Select a seller to message</div></div></div>`;
 

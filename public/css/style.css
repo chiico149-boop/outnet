@@ -530,12 +530,22 @@ tbody tr:hover { background: rgba(255, 255, 255, 0.02); }
 .fab svg { width: 26px; height: 26px; }
 .fab-wa { background: #25D366; }
 .fab-chat { background: var(--grad-gold); color: #1a1208; animation: fab-pulse 3.2s ease-in-out infinite; }
+.fab-chat.has-unread { animation: fab-ring 1.6s ease-in-out infinite; box-shadow: 0 12px 34px -6px rgba(217,164,65,.75); }
 .fab-chat .ic-x { display: none; }
 .chat-open .fab-chat { animation: none; }
 .chat-open .fab-chat .ic-x { display: block; }
 .chat-open .fab-chat .ic-chat { display: none; }
-.fab-dot { position: absolute; top: -4px; right: -4px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: #ef4444; color: #fff; font-size: .72rem; font-weight: 700; display: grid; place-items: center; border: 2px solid var(--bg); }
+.fab-dot { position: absolute; top: -4px; right: -4px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: #ef4444; color: #fff; font-size: .72rem; font-weight: 700; display: grid; place-items: center; border: 2px solid var(--bg); animation: dot-pop 1.6s ease-in-out infinite; }
 @keyframes fab-pulse { 0%,100% { box-shadow: 0 10px 30px -8px rgba(0,0,0,.7), 0 0 0 0 hsla(38,70%,55%,.45); } 50% { box-shadow: 0 10px 30px -8px rgba(0,0,0,.7), 0 0 0 14px hsla(38,70%,55%,0); } }
+@keyframes fab-ring {
+  0%,100% { transform: translateY(0) rotate(0deg) scale(1); box-shadow: 0 10px 30px -8px rgba(0,0,0,.75), 0 0 0 0 rgba(239,68,68,.55); }
+  10% { transform: translateY(-4px) rotate(-14deg) scale(1.08); }
+  20% { transform: translateY(-5px) rotate(14deg) scale(1.08); }
+  30% { transform: translateY(-4px) rotate(-12deg) scale(1.06); }
+  40% { transform: translateY(-2px) rotate(10deg) scale(1.04); box-shadow: 0 10px 30px -8px rgba(0,0,0,.75), 0 0 0 18px rgba(239,68,68,0); }
+  50% { transform: translateY(0) rotate(0deg) scale(1); }
+}
+@keyframes dot-pop { 0%,100% { transform: scale(1); } 25% { transform: scale(1.18); } 50% { transform: scale(1); } }
 .chat-panel { position: fixed; right: 20px; bottom: 96px; z-index: 151; width: 370px; max-width: calc(100vw - 24px); height: 520px; max-height: calc(100vh - 120px); display: flex; flex-direction: column; border-radius: 20px; background: var(--surface); border: 1px solid var(--border-strong); box-shadow: 0 30px 80px -20px rgba(0,0,0,.85); overflow: hidden; opacity: 0; transform: translateY(18px) scale(.97); pointer-events: none; transition: opacity .3s var(--ease), transform .35s var(--ease); }
 .chat-panel.open { opacity: 1; transform: none; pointer-events: auto; }
 .chat-head { display: flex; align-items: center; gap: 12px; padding: 16px 16px; background: linear-gradient(135deg, #1d1a16, #14110e); border-bottom: 1px solid var(--border); }

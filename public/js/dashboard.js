@@ -87,32 +87,13 @@
         <td>${pill(t.status)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted center">No transactions yet</td></tr>'}</tbody>
     </table></div>`;
 
-  let lastUnreadMsgs = 0;
-  function updateSellerMsgBadge(n, notify = false) {
-    const count = Number(n || 0);
-    const el = $('#cnt-seller-msg');
-    if (el) {
-      el.textContent = count > 9 ? '9+' : count;
-      el.classList.toggle('hidden', !count);
-    }
-    if (notify && count > lastUnreadMsgs && currentTab !== 'messages') {
-      toast(`You have ${count} new message${count > 1 ? 's' : ''} from Admin!`, 'info');
-    }
-    lastUnreadMsgs = count;
-  }
-
   // ---------------- Tabs ----------------
   const tabs = {
     async overview() {
       const s = await api('/api/seller/stats');
-      updateSellerMsgBadge(s.unreadMessages || 0, true);
       const warn = (me.warnings || []).map((w) => `<div class="alert warning">${I.flag.replace('<svg', '<svg width="14" style="vertical-align:-2px"')} <strong>Admin notice:</strong> ${esc(w.reason)}</div>`).join('');
-      const msgAlert = s.unreadMessages
-        ? `<div class="alert success flex between wrap" style="align-items:center;gap:12px"><span>📩 <strong>New message from Admin (${s.unreadMessages}):</strong> You have an unread message waiting in your inbox.</span><button type="button" class="btn btn-sm btn-gold" id="ov-open-msgs">Open Messages</button></div>`
-        : '';
       main.innerHTML = `
         ${qs('welcome') ? '<div class="alert success">🎉 Welcome to THE OUT FIT! Verify your store with support, then start choosing products or adding listings.</div>' : ''}
-        ${msgAlert}
         ${unverifiedBanner()}
         ${warn}
         <div class="flex between wrap"><div><h1>Hello, ${esc(me.name.split(' ')[0])} ${verificationBadge('vertical-align:middle;margin-left:8px;font-size:.75rem')}</h1><p class="text-2 mb-0">Here's what's happening with your shop.</p></div>
@@ -137,7 +118,6 @@
         <h3>Recent orders</h3>
         ${ordersTable(s.orders.slice(0, 5))}`;
       $('#ov-add').onclick = () => (me.verified ? listingForm() : openVerificationPrompt());
-      if ($('#ov-open-msgs')) $('#ov-open-msgs').onclick = () => go('messages');
       bindChart();
       if ($('#go-listings')) $('#go-listings').onclick = (e) => { e.preventDefault(); go('listings'); };
       $('#ov-choose').onclick = () => go('catalog');
@@ -249,7 +229,6 @@
 
     async orders() {
       const s = await api('/api/seller/stats');
-      updateSellerMsgBadge(s.unreadMessages || 0, true);
       const pending = s.orders.filter((o) => o.status === 'pending').length;
       main.innerHTML = `
         <div class="flex between wrap">
@@ -733,104 +712,10 @@
       }});
   }
 
-  // ---------------- Navigation & Admin Messages ----------------
-  let msgPollTimer = null;
-  tabs.messages = async () => {
-    clearInterval(msgPollTimer);
-    let shown = -1;
-    let file = null;
-    let prevUrl = '';
-
-    main.innerHTML = `
-      <h1>Messages</h1>
-      <p class="text-2">Direct chat with THE OUT FIT Admin team.</p>
-      <div class="chat-view mt-2" style="min-height:480px">
-        <div class="chat-view-head">
-          <div><strong>THE OUT FIT Admin</strong><div class="hint"><span class="online-dot" style="margin-right:6px"></span>Direct account support</div></div>
-        </div>
-        <div class="chat-body" id="seller-chat-body"></div>
-        <div class="chat-preview hidden" id="seller-chat-preview">
-          <img id="seller-chat-prev-img" alt="">
-          <span class="hint" id="seller-chat-prev-name"></span>
-          <button type="button" class="icon-btn" id="seller-chat-prev-rm" style="width:26px;height:26px">×</button>
-        </div>
-        <form class="chat-reply" id="seller-chat-form" autocomplete="off">
-          <label class="chat-attach" title="Attach image" style="width:42px;height:42px">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
-            <input type="file" id="seller-chat-file" accept="image/*" hidden>
-          </label>
-          <input class="input" id="seller-chat-text" placeholder="Write a message to Admin…" maxlength="2000">
-          <button class="btn btn-gold">Send</button>
-        </form>
-      </div>`;
-
-    const clearFile = () => {
-      file = null;
-      if (prevUrl) URL.revokeObjectURL(prevUrl);
-      prevUrl = '';
-      $('#seller-chat-file').value = '';
-      $('#seller-chat-preview').classList.add('hidden');
-    };
-
-    async function loadMsgs() {
-      const d = await api('/api/seller/messages?read=1');
-      updateSellerMsgBadge(0, false);
-      if (shown !== d.messages.length) {
-        const body = $('#seller-chat-body');
-        if (!body) return;
-        body.innerHTML = d.messages.map((m) => {
-          const imgHtml = m.image ? `<a href="${esc(m.image)}" target="_blank" rel="noopener"><img class="chat-img" src="${esc(m.image)}" alt="Attachment" loading="lazy"></a>` : '';
-          const txtHtml = m.text ? `<div>${esc(m.text).replace(/\n/g, '<br>')}</div>` : '';
-          return `<div class="msg ${m.from === 'seller' ? 'me' : 'them'}"><div class="bubble">${imgHtml}${txtHtml}</div><span class="t">${m.from === 'admin' ? 'Admin' : 'You'} · ${dateTime(m.at)}</span></div>`;
-        }).join('') || '<div class="center muted" style="margin:auto;padding:30px">No messages from Admin yet. You can start a conversation below.</div>';
-        body.scrollTop = body.scrollHeight;
-        shown = d.messages.length;
-      }
-    }
-
-    $('#seller-chat-file').onchange = async (e) => {
-      const f = e.target.files?.[0];
-      if (!f) return;
-      file = await TOF.compressImage(f, 1200, 0.82);
-      if (prevUrl) URL.revokeObjectURL(prevUrl);
-      prevUrl = URL.createObjectURL(file);
-      $('#seller-chat-prev-img').src = prevUrl;
-      $('#seller-chat-prev-name').textContent = f.name;
-      $('#seller-chat-preview').classList.remove('hidden');
-    };
-    $('#seller-chat-prev-rm').onclick = clearFile;
-
-    $('#seller-chat-form').onsubmit = async (e) => {
-      e.preventDefault();
-      const inp = $('#seller-chat-text');
-      const text = inp.value.trim();
-      if (!text && !file) return;
-      inp.value = '';
-      try {
-        if (file) {
-          const fd = new FormData();
-          fd.append('text', text);
-          fd.append('image', file);
-          await api('/api/seller/messages', { method: 'POST', body: fd });
-          clearFile();
-        } else {
-          await api('/api/seller/messages', { method: 'POST', body: { text } });
-        }
-        await loadMsgs();
-      } catch (err) { toast(err.message, 'error'); inp.value = text; }
-    };
-
-    await loadMsgs();
-    msgPollTimer = setInterval(async () => {
-      if (currentTab !== 'messages') return clearInterval(msgPollTimer);
-      try { await loadMsgs(); } catch {}
-    }, 5000);
-  };
-
+  // ---------------- Navigation ----------------
   let currentTab = 'overview';
   async function go(tab, arg) {
     currentTab = tab;
-    if (tab !== 'messages') clearInterval(msgPollTimer);
     $$('#dash-nav [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
     history.replaceState(null, '', '#' + tab);
     try { await tabs[tab](arg); } catch (e) {
@@ -840,25 +725,16 @@
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  // Keep overview, orders & unread messages live
+  // Keep overview and orders live while viewing
   setInterval(async () => {
     if (document.hidden || document.querySelector('.modal-bg')) return;
     if (['overview', 'orders'].includes(currentTab)) {
       const y = window.scrollY;
       try { await tabs[currentTab](); window.scrollTo(0, y); } catch {}
-    } else if (currentTab !== 'messages') {
-      try {
-        const m = await api('/api/seller/messages');
-        updateSellerMsgBadge(m.unread || 0, true);
-      } catch {}
     }
   }, 15000);
 
   $$('#dash-nav [data-tab]').forEach((b) => (b.onclick = () => go(b.dataset.tab)));
   $('#logout-btn').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }); location.href = '/'; };
   go(tabs[location.hash.slice(1)] ? location.hash.slice(1) : 'overview');
-  // Also check unread admin messages immediately on login if starting on a non-overview tab
-  if (location.hash.slice(1) && location.hash.slice(1) !== 'overview' && location.hash.slice(1) !== 'messages') {
-    api('/api/seller/messages').then((m) => updateSellerMsgBadge(m.unread || 0, true)).catch(() => {});
-  }
 })();

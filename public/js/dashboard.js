@@ -105,7 +105,6 @@
           <div class="stat"><span>Today sales profit</span><strong>${money(s.todayProfit)}</strong></div>
           <div class="stat highlight"><span>Sales profit total</span><strong>${money(s.totalProfit)}</strong></div>
           <div class="stat"><span>Followers</span><strong>${Number(s.followers || 0).toLocaleString()}</strong></div>
-          <div class="stat"><span>Active listings</span><strong>${s.active}/${s.listings}</strong></div>
           <div class="stat"><span>Reviews</span><strong>${s.reviews}</strong></div>
         </div>
         ${s.lowStock ? `<div class="alert warning">⚠ ${s.lowStock} of your active listing${s.lowStock > 1 ? 's are' : ' is'} almost out of stock (5 or fewer). Update the stock in <a href="#" id="go-listings" class="gold-text">My listings</a>.</div>` : ''}
@@ -167,7 +166,6 @@
         <p class="text-2">Pick products from our supplier catalog, set your selling price and they'll be listed in your shop instantly. We handle sourcing &amp; shipping.</p>
         <div class="flex wrap mt-2 mb-2">
           <select class="input" id="cat-filter" style="max-width:260px"><option value="">All categories</option>${categories.map((c) => `<option value="${c._id}">${esc(c.name)}</option>`).join('')}</select>
-          <span class="hint">${items.length} catalog products</span>
         </div>
         <div class="catalog-grid" id="catalog-grid"></div>`;
       const draw = (list) => {

@@ -22,6 +22,7 @@ const categories = [
   { name: 'Jewelry', slug: 'jewelry', description: 'Gold, pearls & rings', image: IMG('p16_gold_hoops') },
   { name: 'Accessories', slug: 'accessories', description: 'Sunglasses, scarves & hats', image: IMG('p19_aviator_sunglasses') },
   { name: 'Sportswear', slug: 'sportswear', description: 'Performance & athleisure', image: IMG('p22_running_shoes') },
+  { name: 'Kids Toys', slug: 'kids-toys', description: 'Plush, wooden & creative play', image: IMG('p281_wooden_train_set') },
 ];
 
 const sellers = [
@@ -215,24 +216,80 @@ async function createProductPair(p, { catBySlug, sellerDocs, admin, idx = 0, tot
   return listing;
 }
 
-// Adds the extra products that are not in the database yet (matched by image path). Idempotent & batched for fast serverless cold starts.
+// Adds the extra products that are not in the database yet (matched by image path). Idempotent & bulk-inserted for sub-second serverless cold starts.
 async function addExtraProducts({ catBySlug, sellerDocs, admin }) {
   const existingImgs = new Set(await Product.find({ isCatalog: false }).distinct('images'));
+  const existingCatImgs = new Set(await Product.find({ isCatalog: true }).distinct('images'));
   const missing = extraProducts
     .map((p, i) => ({ p, i }))
     .filter(({ p }) => catBySlug[p.cat] && sellerDocs[p.seller] && !existingImgs.has(IMG(p.img)));
   if (!missing.length) return 0;
 
-  let added = 0;
-  const CHUNK = 15;
-  for (let start = 0; start < missing.length; start += CHUNK) {
-    const batch = missing.slice(start, start + CHUNK);
-    await Promise.all(
-      batch.map(({ p, i }) => createProductPair(p, { catBySlug, sellerDocs, admin, idx: i, total: extraProducts.length }))
+  const needCatalog = missing.filter(({ p }) => !existingCatImgs.has(IMG(p.img)));
+  const catalogMap = new Map();
+  if (needCatalog.length) {
+    const insertedCat = await Product.insertMany(
+      needCatalog.map(({ p }) => ({
+        title: p.title,
+        description: p.desc,
+        price: Math.round(p.price * 0.55 * 100) / 100,
+        images: [IMG(p.img)],
+        category: catBySlug[p.cat]._id,
+        seller: admin._id,
+        stock: 500,
+        sizes: p.sizes,
+        colors: p.colors,
+        isCatalog: true,
+      }))
     );
-    added += batch.length;
+    insertedCat.forEach((doc, idx) => catalogMap.set(IMG(needCatalog[idx].p.img), doc._id));
   }
-  return added;
+  const existingCatDocs = await Product.find({ isCatalog: true, images: { $in: missing.map(({ p }) => IMG(p.img)) } }).select('_id images').lean();
+  existingCatDocs.forEach((d) => { if (d.images?.[0] && !catalogMap.has(d.images[0])) catalogMap.set(d.images[0], d._id); });
+
+  const perProductReviews = missing.map(() => {
+    const n = 3 + Math.floor(Math.random() * 4);
+    const used = new Set();
+    const list = [];
+    for (let k = 0; k < n; k++) {
+      let name;
+      do name = pick(reviewers);
+      while (used.has(name));
+      used.add(name);
+      const rating = randRating();
+      list.push({ name, rating, comment: pick(comments[rating]), createdAt: daysAgo(Math.floor(Math.random() * 60) + 1) });
+    }
+    const avg = Math.round((list.reduce((a, r) => a + r.rating, 0) / list.length) * 10) / 10;
+    return { list, avg, n: list.length };
+  });
+
+  const insertedListings = await Product.insertMany(
+    missing.map(({ p, i }, idx) => ({
+      title: p.title,
+      description: p.desc,
+      price: p.price,
+      comparePrice: p.compare,
+      images: [IMG(p.img)],
+      category: catBySlug[p.cat]._id,
+      seller: sellerDocs[p.seller]._id,
+      stock: p.stock !== undefined ? p.stock : 20 + Math.floor(Math.random() * 120),
+      sizes: p.sizes,
+      colors: p.colors,
+      featured: !!p.featured,
+      sales: 10 + Math.floor(Math.random() * 400),
+      rating: perProductReviews[idx].avg,
+      numReviews: perProductReviews[idx].n,
+      sourceProduct: catalogMap.get(IMG(p.img)),
+      createdAt: daysAgo(extraProducts.length - i),
+    }))
+  );
+
+  const allReviews = [];
+  insertedListings.forEach((listing, idx) => {
+    perProductReviews[idx].list.forEach((r) => allReviews.push({ ...r, product: listing._id }));
+  });
+  if (allReviews.length) await Review.insertMany(allReviews);
+  return insertedListings.length;
 }
 
 async function seedDatabase({ wipe = true, quiet = false } = {}) {

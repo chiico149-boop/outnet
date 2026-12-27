@@ -50,7 +50,7 @@ async function migratePngToWebp() {
 
 // ---- Catalog migration (runs ONCE per database, protected by a lock so parallel serverless instances
 // can never create duplicate products). Bump the version to run it again.
-const CATALOG_VERSION = 'catalog-v4';
+const CATALOG_VERSION = 'catalog-v5';
 
 // Removes duplicate listings (same title + same seller). Keeps the oldest one.
 async function dedupeProducts() {
@@ -95,6 +95,11 @@ async function addExtras() {
 
     const IMG = (f) => `/images/products/${f}.webp`;
     if (await Category.exists({})) {
+      await Category.findOneAndUpdate(
+        { slug: 'kids-toys' },
+        { $setOnInsert: { name: 'Kids Toys', slug: 'kids-toys', description: 'Plush, wooden & creative play', image: IMG('p281_wooden_train_set'), order: 9 } },
+        { upsert: true, new: true }
+      );
       const cats = await Category.find().lean();
       const catBySlug = Object.fromEntries(cats.map((c) => [c.slug, c]));
       const sellers = await User.find({ role: 'seller', email: { $in: ['elan', 'urban', 'luxe', 'stride'].map((k) => `${k}@theoutfit.com`) } }).lean();

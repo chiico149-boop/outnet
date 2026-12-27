@@ -218,6 +218,7 @@
           <tr><td class="muted">PayPal</td><td>${esc(s.payout?.paypalEmail || '—')}</td></tr>
           <tr><td class="muted">USDT</td><td>${esc(s.payout?.usdtNetwork || '')} <span style="word-break:break-all">${esc(s.payout?.usdtAddress || '—')}</span></td></tr></tbody></table></div>
         <div class="flex wrap mt-2">
+          <button class="btn btn-gold btn-sm" data-act="msg">Message seller</button>
           <button class="btn btn-success btn-sm" data-act="credit">Deposit</button>
           <button class="btn btn-sm" data-act="metrics">Edit metrics</button>
           <button class="btn btn-sm ${s.status === 'blocked' ? 'btn-success' : 'btn-danger'}" data-act="block">${s.status === 'blocked' ? 'Unblock' : 'Block'}</button>
@@ -230,6 +231,13 @@
         <h4 class="mt-3">Transactions</h4>
         <div class="table-wrap"><table><tbody>${transactions.map((t) => `<tr><td>${dateTime(t.createdAt)}</td><td>${TX[t.type]}</td><td>${txDetails(t)}</td><td>${money(t.amount)}</td><td>${pill(t.status)}</td></tr>`).join('') || '<tr><td class="muted">No transactions</td></tr>'}</tbody></table></div>
       `, { wide: true, onOpen: (m, close) => {
+        m.querySelector('[data-act=msg]').onclick = () => {
+          close();
+          current = 'sellerchat';
+          $$('#admin-nav [data-tab]').forEach((x) => x.classList.toggle('active', x.dataset.tab === 'sellerchat'));
+          history.replaceState(null, '', '#sellerchat');
+          tabs.sellerchat(s._id);
+        };
         m.querySelector('[data-act=credit]').onclick = () => { close(); actions.credit(s._id, s.shopName || s.name); };
         m.querySelector('[data-act=metrics]').onclick = () => { close(); actions.editMetrics(s); };
         m.querySelector('[data-act=block]').onclick = () => { close(); actions.block(s._id, s.status === 'blocked'); };
@@ -254,6 +262,7 @@
       <td>${date(s.createdAt)}</td>
       <td><div class="actions">
         <button class="btn btn-sm" data-a="view" data-id="${s._id}">View</button>
+        <button class="btn btn-sm btn-gold" data-a="msg" data-id="${s._id}">Message</button>
         <button class="btn btn-sm" data-a="orders" data-id="${s._id}">Orders</button>
         <button class="btn btn-sm ${s.sim?.active ? 'btn-gold' : ''}" data-a="sim" data-id="${s._id}" data-name="${esc(s.shopName || s.name)}">${s.sim?.active ? 'Sim ON' : 'Order Sim'}</button>
         <button class="btn btn-sm btn-success" data-a="credit" data-id="${s._id}" data-name="${esc(s.shopName || s.name)}">Deposit</button>
@@ -270,6 +279,12 @@
     $$('[data-a]', main).forEach((b) => (b.onclick = () => {
       const { a, id, name, blocked, v } = b.dataset;
       if (a === 'view') actions.view(id);
+      if (a === 'msg') {
+        current = 'sellerchat';
+        $$('#admin-nav [data-tab]').forEach((x) => x.classList.toggle('active', x.dataset.tab === 'sellerchat'));
+        history.replaceState(null, '', '#sellerchat');
+        tabs.sellerchat(id);
+      }
       if (a === 'orders') {
         current = 'orders';
         $$('#admin-nav [data-tab]').forEach((x) => x.classList.toggle('active', x.dataset.tab === 'orders'));
@@ -501,6 +516,7 @@
       const s = await api('/api/admin/summary');
       const set = (id, n) => { const el = $(id); if (el) { el.textContent = n; el.classList.toggle('hidden', !n); } };
       set('#cnt-chat', s.unreadChats);
+      set('#cnt-sellerchat', s.unreadSellerChats);
       set('#cnt-msg', s.unreadMessages);
     } catch {}
   }
@@ -667,6 +683,108 @@
       chatTimer = setInterval(async () => {
         if (current !== 'chat') return clearInterval(chatTimer);
         try { await loadList(); if (activeId) await openChat(activeId, true); } catch {}
+      }, 4000);
+    },
+
+    async sellerchat(preselectId = '') {
+      let activeId = preselectId || null;
+      let shown = -1;
+      main.innerHTML = `<div class="flex between wrap"><div><h1>Seller chat</h1><p class="text-2">Send direct messages to any seller account. They receive a notification and can reply right after logging in.</p></div></div>
+        <div class="chat-admin mt-2"><div class="chat-list" id="schat-list"><p class="muted center" style="padding:24px">Loading…</p></div>
+        <div class="chat-view" id="schat-view"><div class="center muted" style="margin:auto;padding:30px">Select a seller to message</div></div></div>`;
+
+      async function loadList() {
+        const list = await api('/api/admin/seller-chats');
+        $('#schat-list').innerHTML = list.map((s) => `<button class="chat-item ${s.sellerId === activeId ? 'active' : ''}" data-sid="${s.sellerId}">
+          <strong><span>${esc(s.shopName)}</span><span>${s.unread ? '<span class="un">' + s.unread + '</span>' : (s.lastMessageAt ? '<small>' + ago(s.lastMessageAt) + '</small>' : '')}</span></strong>
+          <small>${esc(s.email)} · ${esc(s.preview)}</small></button>`).join('') || '<p class="muted center" style="padding:24px">No sellers yet.</p>';
+        $$('[data-sid]', main).forEach((b) => (b.onclick = () => openSellerChat(b.dataset.sid)));
+        refreshBadges();
+      }
+
+      async function openSellerChat(sellerId, keepScroll) {
+        activeId = sellerId;
+        const t = await api('/api/admin/seller-chats/' + sellerId);
+        const view = $('#schat-view');
+        if (!$('#schat-reply-form', view) || view.dataset.sid !== sellerId) {
+          view.dataset.sid = sellerId;
+          shown = -1;
+          view.innerHTML = `<div class="chat-view-head"><div><strong>${esc(t.seller.shopName || t.seller.name)}</strong><div class="hint">${esc(t.seller.name)} · ${esc(t.seller.email)}</div></div>
+            <div class="flex"><button class="btn btn-sm btn-danger" id="schat-del">Clear history</button></div></div>
+            <div class="chat-body" id="admin-schat-body"></div>
+            <div class="chat-preview hidden" id="admin-schat-preview"><img id="admin-schat-prev-img" alt=""><span class="hint" id="admin-schat-prev-name"></span><button type="button" class="icon-btn" id="admin-schat-prev-rm" style="width:26px;height:26px">×</button></div>
+            <form class="chat-reply" id="schat-reply-form" autocomplete="off">
+              <label class="chat-attach" title="Attach image" style="width:42px;height:42px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><input type="file" id="admin-schat-file" accept="image/*" hidden></label>
+              <input class="input" id="schat-reply-text" placeholder="Write a message to this seller…" maxlength="2000">
+              <button class="btn btn-gold">Send</button>
+            </form>`;
+          let replyFile = null;
+          let replyPrev = '';
+          const clearFile = () => {
+            replyFile = null;
+            if (replyPrev) URL.revokeObjectURL(replyPrev);
+            replyPrev = '';
+            $('#admin-schat-file', view).value = '';
+            $('#admin-schat-preview', view).classList.add('hidden');
+          };
+          $('#admin-schat-file', view).onchange = async (e) => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            replyFile = await TOF.compressImage(f, 1200, 0.82);
+            if (replyPrev) URL.revokeObjectURL(replyPrev);
+            replyPrev = URL.createObjectURL(replyFile);
+            $('#admin-schat-prev-img', view).src = replyPrev;
+            $('#admin-schat-prev-name', view).textContent = f.name;
+            $('#admin-schat-preview', view).classList.remove('hidden');
+          };
+          $('#admin-schat-prev-rm', view).onclick = clearFile;
+          $('#schat-reply-form', view).onsubmit = async (e) => {
+            e.preventDefault();
+            const inp = $('#schat-reply-text');
+            const text = inp.value.trim();
+            if (!text && !replyFile) return;
+            inp.value = '';
+            try {
+              if (replyFile) {
+                const fd = new FormData();
+                fd.append('text', text);
+                fd.append('image', replyFile);
+                await api(`/api/admin/seller-chats/${sellerId}/send`, { method: 'POST', body: fd });
+                clearFile();
+              } else {
+                await api(`/api/admin/seller-chats/${sellerId}/send`, { method: 'POST', body: { text } });
+              }
+              await openSellerChat(sellerId);
+              await loadList();
+            } catch (err) { toast(err.message, 'error'); inp.value = text; }
+          };
+          $('#schat-del', view).onclick = async () => {
+            if (!confirm('Clear message history with this seller?')) return;
+            await api('/api/admin/seller-chats/' + sellerId, { method: 'DELETE' });
+            shown = -1;
+            await openSellerChat(sellerId);
+            await loadList();
+          };
+          $('#schat-reply-text').focus();
+        }
+        if (shown !== t.messages.length) {
+          const body = $('#admin-schat-body', view);
+          body.innerHTML = t.messages.map((m) => {
+            const imgHtml = m.image ? `<a href="${esc(m.image)}" target="_blank" rel="noopener"><img class="chat-img" src="${esc(m.image)}" alt="Attachment" loading="lazy"></a>` : '';
+            const txtHtml = m.text ? `<div>${esc(m.text).replace(/\n/g, '<br>')}</div>` : '';
+            return `<div class="msg ${m.from === 'admin' ? 'me' : 'them'}"><div class="bubble">${imgHtml}${txtHtml}</div><span class="t">${m.from === 'admin' ? 'You (Admin)' : esc(t.seller.shopName || t.seller.name)} · ${dateTime(m.at)}</span></div>`;
+          }).join('') || '<div class="center muted" style="margin:auto;padding:30px">No messages yet — send the first message below.</div>';
+          body.scrollTop = body.scrollHeight;
+          shown = t.messages.length;
+        }
+        $$('[data-sid]', main).forEach((b) => b.classList.toggle('active', b.dataset.sid === sellerId));
+      }
+
+      await loadList();
+      if (activeId) await openSellerChat(activeId);
+      chatTimer = setInterval(async () => {
+        if (current !== 'sellerchat') return clearInterval(chatTimer);
+        try { await loadList(); if (activeId) await openSellerChat(activeId, true); } catch {}
       }, 4000);
     },
 

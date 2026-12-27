@@ -8,6 +8,7 @@ const Coupon = require('../models/Coupon');
 const Subscriber = require('../models/Subscriber');
 const Message = require('../models/Message');
 const ChatThread = require('../models/ChatThread');
+const SellerChat = require('../models/SellerChat');
 const { requireAdmin } = require('../middleware/auth');
 const upload = require('../middleware/upload');
 const { saveImages } = require('../utils/images');
@@ -18,12 +19,13 @@ const isId = (id) => mongoose.isValidObjectId(id);
 
 // GET /api/admin/summary  - badges for the admin menu
 router.get('/summary', async (req, res) => {
-  const [chats, messages] = await Promise.all([
+  const [chats, messages, sellerChats] = await Promise.all([
     ChatThread.aggregate([{ $group: { _id: null, n: { $sum: '$adminUnread' } } }]),
     Message.countDocuments({ read: false }),
+    SellerChat.aggregate([{ $group: { _id: null, n: { $sum: '$adminUnread' } } }]),
   ]);
   res.set('Cache-Control', 'no-store');
-  res.json({ unreadChats: chats[0]?.n || 0, unreadMessages: messages });
+  res.json({ unreadChats: chats[0]?.n || 0, unreadMessages: messages, unreadSellerChats: sellerChats[0]?.n || 0 });
 });
 
 // ---------------- Coupons ----------------
@@ -261,6 +263,79 @@ router.post('/chats/:id/close', async (req, res) => {
 
 router.delete('/chats/:id', async (req, res) => {
   if (isId(req.params.id)) await ChatThread.deleteOne({ _id: req.params.id });
+  res.json({ ok: true });
+});
+
+// ---------------- Direct Seller Messaging ----------------
+router.get('/seller-chats', async (req, res) => {
+  const [threads, sellers] = await Promise.all([
+    SellerChat.find().sort({ lastMessageAt: -1 }).lean(),
+    User.find({ role: 'seller' }).select('name shopName email status').sort({ createdAt: -1 }).lean(),
+  ]);
+  const bySeller = new Map(threads.map((t) => [String(t.seller), t]));
+  res.set('Cache-Control', 'no-store');
+  const list = sellers.map((s) => {
+    const t = bySeller.get(String(s._id));
+    const last = t?.messages?.[t.messages.length - 1];
+    return {
+      sellerId: s._id,
+      name: s.name,
+      shopName: s.shopName || s.name,
+      email: s.email,
+      status: s.status,
+      unread: t?.adminUnread || 0,
+      count: t?.messages?.length || 0,
+      lastMessageAt: t?.lastMessageAt || null,
+      preview: last ? (last.from === 'admin' ? 'You: ' : '') + (last.text ? last.text.slice(0, 90) : '[Image]') : 'No messages yet',
+    };
+  });
+  list.sort((a, b) => {
+    const ta = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
+    const tb = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+    return tb - ta;
+  });
+  res.json(list);
+});
+
+router.get('/seller-chats/:sellerId', async (req, res) => {
+  if (!isId(req.params.sellerId)) return res.status(404).json({ message: 'Seller not found' });
+  const seller = await User.findOne({ _id: req.params.sellerId, role: 'seller' }).select('name shopName email').lean();
+  if (!seller) return res.status(404).json({ message: 'Seller not found' });
+  const thread = await SellerChat.findOneAndUpdate(
+    { seller: seller._id },
+    { $set: { adminUnread: 0 } },
+    { new: true }
+  ).lean();
+  res.set('Cache-Control', 'no-store');
+  res.json({ seller, messages: thread?.messages || [] });
+});
+
+router.post('/seller-chats/:sellerId/send', optionalAdminImage, async (req, res) => {
+  if (!isId(req.params.sellerId)) return res.status(404).json({ message: 'Seller not found' });
+  const seller = await User.exists({ _id: req.params.sellerId, role: 'seller' });
+  if (!seller) return res.status(404).json({ message: 'Seller not found' });
+  const text = String(req.body.text || '').trim().slice(0, 2000);
+  if (!text && !req.file) return res.status(400).json({ message: 'Type a message or attach an image first' });
+  let image = '';
+  if (req.file) {
+    const [url] = await saveImages([req.file]);
+    image = url;
+  }
+  const now = new Date();
+  const thread = await SellerChat.findOneAndUpdate(
+    { seller: req.params.sellerId },
+    {
+      $push: { messages: { $each: [{ from: 'admin', text, image, at: now }], $slice: -400 } },
+      $inc: { sellerUnread: 1 },
+      $set: { adminUnread: 0, lastMessageAt: now },
+    },
+    { upsert: true, new: true }
+  );
+  res.status(201).json({ ok: true, total: thread.messages.length, image });
+});
+
+router.delete('/seller-chats/:sellerId', async (req, res) => {
+  if (isId(req.params.sellerId)) await SellerChat.deleteOne({ seller: req.params.sellerId });
   res.json({ ok: true });
 });
 

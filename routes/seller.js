@@ -7,6 +7,7 @@ const Category = require('../models/Category');
 const Order = require('../models/Order');
 const Transaction = require('../models/Transaction');
 const User = require('../models/User');
+const SellerChat = require('../models/SellerChat');
 const { processDueSimulations } = require('../utils/simulator');
 const { computeSellerStats } = require('../utils/sellerStats');
 const upload = require('../middleware/upload');
@@ -43,10 +44,11 @@ router.get('/stats', async (req, res) => {
   if (req.user.sim?.active && req.user.sim.nextRunAt && new Date(req.user.sim.nextRunAt) <= new Date()) {
     await processDueSimulations(sellerId);
   }
-  const [listings, orders, fresh] = await Promise.all([
+  const [listings, orders, fresh, chat] = await Promise.all([
     Product.find({ seller: sellerId, isCatalog: false }).select('sales numReviews status stock rating').lean(),
     Order.find({ 'items.seller': sellerId }).sort({ createdAt: -1 }).limit(100).select('orderNumber status createdAt buyer.name buyer.city buyer.country items').lean(),
     User.findById(sellerId).select('balance metrics').lean(),
+    SellerChat.findOne({ seller: sellerId }).select('sellerUnread').lean(),
   ]);
   const myOrders = orders.map((o) => {
     const items = o.items.filter((i) => String(i.seller) === String(sellerId));
@@ -62,7 +64,48 @@ router.get('/stats', async (req, res) => {
   });
   const stats = await computeSellerStats({ ...req.user.toObject(), ...fresh }, { listings });
   res.set('Cache-Control', 'no-store');
-  res.json({ ...stats, sales: stats.totalSales, orders: myOrders });
+  res.json({ ...stats, sales: stats.totalSales, unreadMessages: chat?.sellerUnread || 0, orders: myOrders });
+});
+
+// ---------------- Direct Admin <-> Seller Messages ----------------
+function optionalMsgImage(req, res, next) {
+  if (req.is('multipart/form-data')) {
+    return upload.single('image')(req, res, (err) => {
+      if (err) return res.status(400).json({ message: err.message });
+      next();
+    });
+  }
+  next();
+}
+
+router.get('/messages', async (req, res) => {
+  const sellerId = req.user._id;
+  const thread = req.query.read === '1'
+    ? await SellerChat.findOneAndUpdate({ seller: sellerId }, { $set: { sellerUnread: 0 } }, { new: true }).lean()
+    : await SellerChat.findOne({ seller: sellerId }).lean();
+  res.set('Cache-Control', 'no-store');
+  res.json({ unread: thread?.sellerUnread || 0, messages: thread?.messages || [] });
+});
+
+router.post('/messages', optionalMsgImage, async (req, res) => {
+  const text = String(req.body.text || '').trim().slice(0, 2000);
+  if (!text && !req.file) return res.status(400).json({ message: 'Type a message or attach an image' });
+  let image = '';
+  if (req.file) {
+    const [url] = await saveImages([req.file]);
+    image = url;
+  }
+  const now = new Date();
+  const thread = await SellerChat.findOneAndUpdate(
+    { seller: req.user._id },
+    {
+      $push: { messages: { $each: [{ from: 'seller', text, image, at: now }], $slice: -400 } },
+      $inc: { adminUnread: 1 },
+      $set: { sellerUnread: 0, lastMessageAt: now },
+    },
+    { upsert: true, new: true }
+  );
+  res.status(201).json({ ok: true, total: thread.messages.length, image });
 });
 
 // POST /api/seller/products/bulk  { rows: [{ title, price, compare_price, category, description, image_url, sizes, colors, stock }] }

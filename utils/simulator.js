@@ -34,9 +34,12 @@ async function generateOrderBatch(sellerId, min = 20, max = 50) {
   const count = randInt(lo, hi);
 
   // Only use products actively listed in this seller's store
-  const pool = await Product.find({ seller: sellerId, isCatalog: false, status: 'active' }).lean();
-  if (!pool.length) return 0;
+  const rawPool = await Product.find({ seller: sellerId, isCatalog: false, status: 'active' }).lean();
+  if (!rawPool.length) return 0;
+  const priced = rawPool.filter((p) => Number(p.price) > 0);
+  const pool = priced.length ? priced : rawPool;
 
+  const MIN_ORDER_USD = 150;
   const now = Date.now();
   const docs = [];
   for (let i = 0; i < count; i++) {
@@ -47,25 +50,42 @@ async function generateOrderBatch(sellerId, min = 20, max = 50) {
     const numItems = Math.min(pool.length, randInt(1, 3));
     const chosen = [];
     const usedIds = new Set();
-    for (let k = 0; k < numItems; k++) {
-      let p = pick(pool);
-      if (usedIds.has(String(p._id)) && pool.length > chosen.length) {
-        p = pool.find((x) => !usedIds.has(String(x._id))) || p;
-      }
+    const addProduct = (p) => {
       usedIds.add(String(p._id));
-      const qty = randInt(1, 2);
-      const size = p.sizes?.length ? pick(p.sizes) : '';
       chosen.push({
         product: p._id,
         seller: sellerId,
         title: p.title,
         image: p.images?.[0] || '/images/hero.webp',
-        price: p.price,
-        qty,
-        size,
+        price: Number(p.price) || 0,
+        qty: randInt(1, 2),
+        size: p.sizes?.length ? pick(p.sizes) : '',
       });
+    };
+    for (let k = 0; k < numItems; k++) {
+      let p = pick(pool);
+      if (usedIds.has(String(p._id)) && pool.length > chosen.length) {
+        p = pool.find((x) => !usedIds.has(String(x._id))) || p;
+      }
+      addProduct(p);
     }
-    const subtotal = round2(chosen.reduce((a, it) => a + it.price * it.qty, 0));
+
+    // Ensure every simulated order totals strictly above $150 USD
+    const calcSubtotal = () => round2(chosen.reduce((a, it) => a + it.price * it.qty, 0));
+    let guard = 0;
+    while (calcSubtotal() <= MIN_ORDER_USD && guard < 100) {
+      guard++;
+      const unused = pool.filter((x) => !usedIds.has(String(x._id)));
+      if (unused.length && chosen.length < 6) {
+        addProduct(pick(unused));
+      } else {
+        const target = pick(chosen);
+        if (!(target.price > 0)) break;
+        target.qty += 1;
+      }
+    }
+
+    const subtotal = calcSubtotal();
     const shipping = subtotal >= 150 ? 0 : 9.9;
     const total = round2(subtotal + shipping);
     const method = Math.random() < 0.6 ? 'usdt' : 'paypal';

@@ -88,11 +88,28 @@
     </table></div>`;
 
   // ---------------- Tabs ----------------
+  const nowDate = new Date();
+  const nyYear = nowDate.getMonth() === 11 ? nowDate.getFullYear() + 1 : nowDate.getFullYear();
+  const newYearBanner = `
+    <div class="ny-banner" role="region" aria-label="New Year wishes">
+      <div class="ny-left">
+        <div class="ny-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="M5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9L5 17z"/><path d="M19 15l.7 1.6 1.6.7-1.6.7-.7 1.6-.7-1.6-1.6-.7 1.6-.7.7-1.6z"/></svg>
+        </div>
+        <div class="ny-copy">
+          <strong>Happy New Year ${nyYear} — Wishing You Record Sales &amp; Prosperity</strong>
+          <span>Thank you for growing with THE OUT FIT. Here is to a bright year of loyal customers, effortless orders, and strong profits ahead.</span>
+        </div>
+      </div>
+      <span class="ny-pill">✦ New Year ${nyYear}</span>
+    </div>`;
+
   const tabs = {
     async overview() {
       const s = await api('/api/seller/stats');
       const warn = (me.warnings || []).map((w) => `<div class="alert warning">${I.flag.replace('<svg', '<svg width="14" style="vertical-align:-2px"')} <strong>Admin notice:</strong> ${esc(w.reason)}</div>`).join('');
       main.innerHTML = `
+        ${newYearBanner}
         ${qs('welcome') ? '<div class="alert success">🎉 Welcome to THE OUT FIT! Verify your store with support, then start choosing products or adding listings.</div>' : ''}
         ${unverifiedBanner()}
         ${warn}

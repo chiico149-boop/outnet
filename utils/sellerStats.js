@@ -32,7 +32,7 @@ async function computeSellerStats(user, { listings } = {}) {
     Transaction.aggregate([
       { $match: { user: sellerId, status: 'approved', type: 'sale' } },
       { $group: { _id: orderKeyExpr, amount: { $first: '$amount' }, profit: { $first: profitExpr } } },
-      { $group: { _id: null, n: { $sum: 1 }, amount: { $sum: '$amount' }, profit: { $sum: '$profit' } } },
+      { $group: { _id: null, n: { $sum: 1 }, amount: { $sum: '$amount' }, profit: { $sum: '$profit' }, orderIds: { $push: '$_id' } } },
     ]),
     Transaction.aggregate([
       { $match: { user: sellerId, status: 'approved', type: 'sale', createdAt: { $gte: todayStart } } },
@@ -61,26 +61,37 @@ async function computeSellerStats(user, { listings } = {}) {
       .lean(),
   ]);
 
-  const saleAll = totals[0] || { n: 0, amount: 0, profit: 0 };
+  const saleAll = totals[0] || { n: 0, amount: 0, profit: 0, orderIds: [] };
   const saleToday = today[0] || { n: 0, amount: 0, profit: 0, orderIds: [] };
 
-  // Include today's confirmed / shipped / delivered orders before admin marks them paid
+  // Include confirmed / shipped / delivered orders in today & total order/profit metrics before payout
+  const paidAllSet = new Set((saleAll.orderIds || []).map((id) => String(id)));
   const paidTodaySet = new Set((saleToday.orderIds || []).map((id) => String(id)));
+  let pendingAllCount = 0;
+  let pendingAllProfit = 0;
   let pendingTodayCount = 0;
   let pendingTodayProfit = 0;
   for (const o of uncreditedOrders) {
-    if (o.orderNumber && paidTodaySet.has(String(o.orderNumber))) continue;
-    const confEntry = (o.statusHistory || []).find((h) => h.status === 'confirmed');
-    const eventAt = confEntry ? new Date(confEntry.at) : new Date(o.updatedAt || o.createdAt);
-    if (isNaN(eventAt) || eventAt < todayStart) continue;
+    const orderNum = o.orderNumber ? String(o.orderNumber) : '';
+    if (orderNum && paidAllSet.has(orderNum)) continue;
 
     const myItems = (o.items || []).filter((i) => String(i.seller) === String(sellerId));
     const revenue = round2(myItems.reduce((a, i) => a + (Number(i.price) || 0) * (Number(i.qty) || 0), 0));
     if (revenue <= 0) continue;
     let cost = o.sellerConfirmed && o.sellerCostPaid > 0 ? round2(o.sellerCostPaid) : round2(revenue * 0.75);
     cost = round2(Math.min(round2(revenue * 0.8), Math.max(cost, round2(revenue * 0.7))));
-    pendingTodayCount += 1;
-    pendingTodayProfit = round2(pendingTodayProfit + round2(revenue - cost));
+    const profit = round2(revenue - cost);
+
+    pendingAllCount += 1;
+    pendingAllProfit = round2(pendingAllProfit + profit);
+
+    if (orderNum && paidTodaySet.has(orderNum)) continue;
+    const confEntry = (o.statusHistory || []).find((h) => h.status === 'confirmed');
+    const eventAt = confEntry ? new Date(confEntry.at) : new Date(o.updatedAt || o.createdAt);
+    if (!isNaN(eventAt) && eventAt >= todayStart) {
+      pendingTodayCount += 1;
+      pendingTodayProfit = round2(pendingTodayProfit + profit);
+    }
   }
 
   // 30-day chart (UTC days, oldest -> newest)
@@ -113,8 +124,8 @@ async function computeSellerStats(user, { listings } = {}) {
     todaySales: saleToday.n + pendingTodayCount + (todayOverride ? m.todaySales || 0 : 0),
     todayProfit: round2(saleToday.profit + pendingTodayProfit + (todayOverride ? m.todayProfit || 0 : 0)),
     todayRevenue: round2(saleToday.amount),
-    totalSales: hasBaseline ? (m.totalSales || 0) + saleAll.n : Math.max(listingSales, saleAll.n),
-    totalProfit: round2((m.totalProfit || 0) + saleAll.profit),
+    totalSales: hasBaseline ? (m.totalSales || 0) + saleAll.n + pendingAllCount : Math.max(listingSales, saleAll.n + pendingAllCount),
+    totalProfit: round2((m.totalProfit || 0) + saleAll.profit + pendingAllProfit),
     trackedRevenue: round2(saleAll.amount),
     trackedCost: round2(saleAll.amount - saleAll.profit),
     followers: m.followers || 0,

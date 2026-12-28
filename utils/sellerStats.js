@@ -9,6 +9,7 @@
 const mongoose = require('mongoose');
 const Transaction = require('../models/Transaction');
 const Product = require('../models/Product');
+const Order = require('../models/Order');
 
 const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
 const utcDayKey = (d = new Date()) => new Date(d).toISOString().slice(0, 10);
@@ -27,7 +28,7 @@ async function computeSellerStats(user, { listings } = {}) {
   const profitExpr = { $ifNull: ['$details.profit', { $multiply: ['$amount', 0.25] }] };
   const orderKeyExpr = { $ifNull: ['$details.orderId', '$_id'] };
 
-  const [totals, today, daily, money, prods] = await Promise.all([
+  const [totals, today, daily, money, prods, uncreditedOrders] = await Promise.all([
     Transaction.aggregate([
       { $match: { user: sellerId, status: 'approved', type: 'sale' } },
       { $group: { _id: orderKeyExpr, amount: { $first: '$amount' }, profit: { $first: profitExpr } } },
@@ -36,7 +37,7 @@ async function computeSellerStats(user, { listings } = {}) {
     Transaction.aggregate([
       { $match: { user: sellerId, status: 'approved', type: 'sale', createdAt: { $gte: todayStart } } },
       { $group: { _id: orderKeyExpr, amount: { $first: '$amount' }, profit: { $first: profitExpr } } },
-      { $group: { _id: null, n: { $sum: 1 }, amount: { $sum: '$amount' }, profit: { $sum: '$profit' } } },
+      { $group: { _id: null, n: { $sum: 1 }, amount: { $sum: '$amount' }, profit: { $sum: '$profit' }, orderIds: { $push: '$_id' } } },
     ]),
     Transaction.aggregate([
       { $match: { user: sellerId, status: 'approved', type: 'sale', createdAt: { $gte: since30 } } },
@@ -55,10 +56,32 @@ async function computeSellerStats(user, { listings } = {}) {
       { $group: { _id: { type: '$type', status: '$status' }, n: { $sum: 1 }, amount: { $sum: '$amount' } } },
     ]),
     listings ? Promise.resolve(listings) : Product.find({ seller: sellerId, isCatalog: false }).select('sales numReviews status stock rating').lean(),
+    Order.find({ 'items.seller': sellerId, credited: false, status: { $in: ['confirmed', 'shipped', 'delivered'] } })
+      .select('orderNumber items sellerConfirmed sellerCostPaid statusHistory createdAt updatedAt')
+      .lean(),
   ]);
 
   const saleAll = totals[0] || { n: 0, amount: 0, profit: 0 };
-  const saleToday = today[0] || { n: 0, amount: 0, profit: 0 };
+  const saleToday = today[0] || { n: 0, amount: 0, profit: 0, orderIds: [] };
+
+  // Include today's confirmed / shipped / delivered orders before admin marks them paid
+  const paidTodaySet = new Set((saleToday.orderIds || []).map((id) => String(id)));
+  let pendingTodayCount = 0;
+  let pendingTodayProfit = 0;
+  for (const o of uncreditedOrders) {
+    if (o.orderNumber && paidTodaySet.has(String(o.orderNumber))) continue;
+    const confEntry = (o.statusHistory || []).find((h) => h.status === 'confirmed');
+    const eventAt = confEntry ? new Date(confEntry.at) : new Date(o.updatedAt || o.createdAt);
+    if (isNaN(eventAt) || eventAt < todayStart) continue;
+
+    const myItems = (o.items || []).filter((i) => String(i.seller) === String(sellerId));
+    const revenue = round2(myItems.reduce((a, i) => a + (Number(i.price) || 0) * (Number(i.qty) || 0), 0));
+    if (revenue <= 0) continue;
+    let cost = o.sellerConfirmed && o.sellerCostPaid > 0 ? round2(o.sellerCostPaid) : round2(revenue * 0.75);
+    cost = round2(Math.min(round2(revenue * 0.8), Math.max(cost, round2(revenue * 0.7))));
+    pendingTodayCount += 1;
+    pendingTodayProfit = round2(pendingTodayProfit + round2(revenue - cost));
+  }
 
   // 30-day chart (UTC days, oldest -> newest)
   const buckets = new Map();
@@ -87,8 +110,8 @@ async function computeSellerStats(user, { listings } = {}) {
 
   return {
     balance: round2(user.balance),
-    todaySales: saleToday.n + (todayOverride ? m.todaySales || 0 : 0),
-    todayProfit: round2(saleToday.profit + (todayOverride ? m.todayProfit || 0 : 0)),
+    todaySales: saleToday.n + pendingTodayCount + (todayOverride ? m.todaySales || 0 : 0),
+    todayProfit: round2(saleToday.profit + pendingTodayProfit + (todayOverride ? m.todayProfit || 0 : 0)),
     todayRevenue: round2(saleToday.amount),
     totalSales: hasBaseline ? (m.totalSales || 0) + saleAll.n : Math.max(listingSales, saleAll.n),
     totalProfit: round2((m.totalProfit || 0) + saleAll.profit),

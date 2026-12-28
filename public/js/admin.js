@@ -467,7 +467,7 @@
         <div class="flex between wrap" style="gap:12px">
           <div>
             <h1>Orders</h1>
-            <p class="text-2">Listed from most recent to oldest. Sellers confirm orders first (<strong>confirmed</strong>); click <strong>Confirm Payment</strong> (or set status to <strong>paid</strong>) to release the sale payout &amp; profit.</p>
+            <p class="text-2">Listed from most recent to oldest. Flow: seller confirms (<strong>confirmed</strong>) → <strong>shipped</strong> → <strong>delivered</strong> → click <strong>Confirm Payment</strong> (<strong>paid</strong>) at the end to credit the seller balance.</p>
           </div>
         </div>
         <div class="search-row mb-2" style="align-items:center">
@@ -485,14 +485,25 @@
           <td>${esc(o.paymentMethod.toUpperCase())}<div class="hint" style="max-width:200px;word-break:break-all">${esc(o.paymentRef || '')}</div></td>
           <td><strong>${money(o.total)}</strong></td>
           <td><div class="actions" style="flex-wrap:wrap;gap:6px">
-            ${o.status === 'confirmed' ? `<button class="btn btn-sm btn-success" data-pay-ord="${o._id}">Confirm Payment</button>` : ''}
-            <select class="input" data-ord="${o._id}" style="min-width:130px;padding:8px 36px 8px 12px">${['pending', 'confirmed', 'paid', 'shipped', 'delivered', 'cancelled'].map((s) => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}</select>
+            ${o.status === 'confirmed'
+              ? `<button class="btn btn-sm" data-step-ord="${o._id}" data-next="shipped">Mark Shipped</button>`
+              : o.status === 'shipped'
+                ? `<button class="btn btn-sm" data-step-ord="${o._id}" data-next="delivered">Mark Delivered</button>`
+                : o.status === 'delivered'
+                  ? `<button class="btn btn-sm btn-success" data-pay-ord="${o._id}">Confirm Payment</button>`
+                  : ''}
+            <select class="input" data-ord="${o._id}" style="min-width:130px;padding:8px 36px 8px 12px">${['pending', 'confirmed', 'shipped', 'delivered', 'paid', 'cancelled'].map((s) => `<option ${s === o.status ? 'selected' : ''}>${s}</option>`).join('')}</select>
           </div></td></tr>`).join('') ||
           '<tr><td colspan="7" class="center muted" style="padding:30px">No orders yet</td></tr>'}
         </tbody></table></div>`;
       $('#ord-seller-btn').onclick = () => tabs.orders($('#ord-seller-filter').value);
       $('#ord-seller-filter').onchange = () => tabs.orders($('#ord-seller-filter').value);
       if ($('#ord-seller-clear')) $('#ord-seller-clear').onclick = () => tabs.orders('');
+      $$('[data-step-ord]', main).forEach((b) => (b.onclick = async () => {
+        b.disabled = true;
+        try { await api(`/api/admin/orders/${b.dataset.stepOrd}/status`, { method: 'POST', body: { status: b.dataset.next } }); toast(`Order marked ${b.dataset.next}`, 'success'); tabs.orders(sellerId); }
+        catch (e) { toast(e.message, 'error'); b.disabled = false; }
+      }));
       $$('[data-pay-ord]', main).forEach((b) => (b.onclick = async () => {
         b.disabled = true; b.textContent = 'Confirming…';
         try { await api(`/api/admin/orders/${b.dataset.payOrd}/status`, { method: 'POST', body: { status: 'paid' } }); toast('Payment confirmed — seller balance credited!', 'success'); tabs.orders(sellerId); }

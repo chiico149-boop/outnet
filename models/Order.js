@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 
-const ORDER_STATUSES = ['pending', 'confirmed', 'paid', 'shipped', 'delivered', 'cancelled'];
+const ORDER_STATUSES = ['pending', 'confirmed', 'shipped', 'delivered', 'paid', 'cancelled'];
 
 const orderSchema = new mongoose.Schema(
   {

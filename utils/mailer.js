@@ -137,7 +137,7 @@ function newSale(seller, order, items, base) {
       p(`Hi ${esc(seller.name)}, a customer just ordered from <strong>${esc(seller.shopName || seller.name)}</strong>.`) +
         itemsTable(items) +
         p(`Order <strong>${esc(order.orderNumber)}</strong> · Your amount: <strong>${money(amount)}</strong>`) +
-        p('Your balance is credited automatically once the payment is confirmed.') +
+        p('Your balance is credited automatically once the order is delivered and payment is confirmed.') +
         button(`${base}/dashboard#orders`, 'Open your dashboard')
     ),
     text: `New sale ${order.orderNumber}: ${items.map((i) => `${i.title} x${i.qty}`).join(', ')} — ${money(amount)}`,

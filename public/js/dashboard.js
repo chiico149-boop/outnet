@@ -232,7 +232,7 @@
       const pending = s.orders.filter((o) => o.status === 'pending').length;
       main.innerHTML = `
         <div class="flex between wrap">
-          <div><h1>Orders</h1><p class="text-2">Approve and confirm orders using your wallet balance. Profit is credited once admin confirms payment.</p></div>
+          <div><h1>Orders</h1><p class="text-2">Approve and confirm orders using your wallet balance. Profit is credited once the order is delivered and marked paid.</p></div>
           ${pending ? `<button class="btn btn-gold" id="ord-confirm-all">Approve &amp; Confirm All (${pending})</button>` : ''}
         </div>
         ${ordersTable(s.orders)}`;
@@ -412,9 +412,13 @@
           ? `<button class="btn btn-sm btn-gold" data-confirm-ord="${o._id}">Approve &amp; Confirm</button>`
           : o.status === 'confirmed'
             ? '<span class="hint" style="color:var(--gold)">✓ Confirmed</span>'
-            : o.status === 'cancelled'
-              ? '<span class="hint">Cancelled</span>'
-              : '<span class="hint" style="color:var(--success)">✓ Paid</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="center muted" style="padding:30px">No orders yet</td></tr>'}</tbody></table></div>`;
+            : o.status === 'shipped'
+              ? '<span class="hint" style="color:var(--gold)">Shipped</span>'
+              : o.status === 'delivered'
+                ? '<span class="hint" style="color:var(--gold)">Delivered</span>'
+                : o.status === 'cancelled'
+                  ? '<span class="hint">Cancelled</span>'
+                  : '<span class="hint" style="color:var(--success)">✓ Paid</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="center muted" style="padding:30px">No orders yet</td></tr>'}</tbody></table></div>`;
   }
 
   function bindOrderConfirm(refresh) {

@@ -298,17 +298,17 @@ router.get('/orders', async (req, res) => {
 });
 
 // POST /api/admin/orders/:id/status { status }
-// Marking an order "paid" (Step 2 after seller confirms) credits each seller's balance with their sale payout & profit (once, atomically).
+// Order flow: pending -> confirmed (seller) -> shipped -> delivered -> paid (credits seller's balance once, atomically).
 router.post('/orders/:id/status', async (req, res) => {
   const { status } = req.body;
-  if (!['pending', 'confirmed', 'paid', 'shipped', 'delivered', 'cancelled'].includes(status)) return res.status(400).json({ message: 'Invalid status' });
+  if (!['pending', 'confirmed', 'shipped', 'delivered', 'paid', 'cancelled'].includes(status)) return res.status(400).json({ message: 'Invalid status' });
   if (!isId(req.params.id)) return res.status(404).json({ message: 'Not found' });
 
   const existing = await Order.findById(req.params.id);
   if (!existing) return res.status(404).json({ message: 'Order not found' });
   const changed = existing.status !== status;
 
-  if (['paid', 'shipped', 'delivered'].includes(status)) {
+  if (status === 'paid') {
     // Atomically claim credited: false so concurrent/double clicks can never credit the same order twice
     const claimed = await Order.findOneAndUpdate(
       { _id: req.params.id, credited: false },

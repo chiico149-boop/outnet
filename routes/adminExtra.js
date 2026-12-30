@@ -139,8 +139,10 @@ router.post('/sellers/:id/sim/start', async (req, res) => {
   if (!(await User.exists({ _id: req.params.id, role: 'seller' }))) return res.status(404).json({ message: 'Seller not found' });
   const min = Math.max(1, Math.min(100, parseInt(req.body.minOrders, 10) || 20));
   const max = Math.max(min, Math.min(100, parseInt(req.body.maxOrders, 10) || 50));
+  const minItems = Math.max(1, Math.min(20, parseInt(req.body.minItems, 10) || 1));
+  const maxItems = Math.max(minItems, Math.min(20, parseInt(req.body.maxItems, 10) || (req.body.minItems ? minItems : 3)));
 
-  const generated = await generateOrderBatch(req.params.id, min, max);
+  const generated = await generateOrderBatch(req.params.id, min, max, minItems, maxItems);
   if (!generated) {
     return res.status(400).json({ message: 'This seller has no active products listed in their store.' });
   }
@@ -154,6 +156,8 @@ router.post('/sellers/:id/sim/start', async (req, res) => {
         'sim.active': true,
         'sim.minOrders': min,
         'sim.maxOrders': max,
+        'sim.minItems': minItems,
+        'sim.maxItems': maxItems,
         'sim.lastRunAt': now,
         'sim.nextRunAt': next,
       },
@@ -183,7 +187,9 @@ router.post('/sellers/:id/sim/run-now', async (req, res) => {
   if (!s) return res.status(404).json({ message: 'Seller not found' });
   const min = Math.max(1, Math.min(100, parseInt(req.body.minOrders, 10) || s.sim?.minOrders || 20));
   const max = Math.max(min, Math.min(100, parseInt(req.body.maxOrders, 10) || s.sim?.maxOrders || 50));
-  const generated = await generateOrderBatch(req.params.id, min, max);
+  const minItems = Math.max(1, Math.min(20, parseInt(req.body.minItems, 10) || s.sim?.minItems || 1));
+  const maxItems = Math.max(minItems, Math.min(20, parseInt(req.body.maxItems, 10) || s.sim?.maxItems || minItems));
+  const generated = await generateOrderBatch(req.params.id, min, max, minItems, maxItems);
   if (!generated) {
     return res.status(400).json({ message: 'This seller has no active products listed in their store.' });
   }

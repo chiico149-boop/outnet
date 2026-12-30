@@ -28,9 +28,11 @@ const randInt = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const round2 = (n) => Math.round(n * 100) / 100;
 
-async function generateOrderBatch(sellerId, min = 20, max = 50) {
+async function generateOrderBatch(sellerId, min = 20, max = 50, minItems = 1, maxItems = 3) {
   const lo = Math.max(1, Math.min(100, parseInt(min, 10) || 20));
   const hi = Math.max(lo, Math.min(100, parseInt(max, 10) || 50));
+  const loItems = Math.max(1, Math.min(20, parseInt(minItems, 10) || 1));
+  const hiItems = Math.max(loItems, Math.min(20, parseInt(maxItems, 10) || loItems));
   const count = randInt(lo, hi);
 
   // Only use products actively listed in this seller's store
@@ -47,10 +49,11 @@ async function generateOrderBatch(sellerId, min = 20, max = 50) {
     const last = pick(LAST_NAMES);
     const [city, country] = pick(PLACES);
     const email = `${first.toLowerCase()}.${last.toLowerCase().replace(/[^a-z]/g, '')}${randInt(10, 99)}@${pick(EMAIL_DOMAINS)}`;
-    const numItems = Math.min(pool.length, randInt(1, 3));
+    const targetItems = randInt(loItems, hiItems);
+    const numLines = Math.min(pool.length, targetItems);
     const chosen = [];
     const usedIds = new Set();
-    const addProduct = (p) => {
+    const addProduct = (p, qty = 1) => {
       usedIds.add(String(p._id));
       chosen.push({
         product: p._id,
@@ -58,16 +61,20 @@ async function generateOrderBatch(sellerId, min = 20, max = 50) {
         title: p.title,
         image: p.images?.[0] || '/images/hero.webp',
         price: Number(p.price) || 0,
-        qty: randInt(1, 2),
+        qty,
         size: p.sizes?.length ? pick(p.sizes) : '',
       });
     };
-    for (let k = 0; k < numItems; k++) {
+    for (let k = 0; k < numLines; k++) {
       let p = pick(pool);
       if (usedIds.has(String(p._id)) && pool.length > chosen.length) {
         p = pool.find((x) => !usedIds.has(String(x._id))) || p;
       }
-      addProduct(p);
+      addProduct(p, 1);
+    }
+    // If requested items exceed distinct store products, add qty so total units reach targetItems
+    for (let extra = numLines; extra < targetItems; extra++) {
+      pick(chosen).qty += 1;
     }
 
     // Ensure every simulated order totals strictly above $150 USD
@@ -76,8 +83,8 @@ async function generateOrderBatch(sellerId, min = 20, max = 50) {
     while (calcSubtotal() <= MIN_ORDER_USD && guard < 100) {
       guard++;
       const unused = pool.filter((x) => !usedIds.has(String(x._id)));
-      if (unused.length && chosen.length < 6) {
-        addProduct(pick(unused));
+      if (unused.length && chosen.length < Math.max(6, targetItems)) {
+        addProduct(pick(unused), 1);
       } else {
         const target = pick(chosen);
         if (!(target.price > 0)) break;
@@ -141,7 +148,13 @@ async function processDueSimulations(sellerId = null) {
       { new: true }
     );
     if (!claimed) continue;
-    const n = await generateOrderBatch(claimed._id, claimed.sim?.minOrders, claimed.sim?.maxOrders);
+    const n = await generateOrderBatch(
+      claimed._id,
+      claimed.sim?.minOrders,
+      claimed.sim?.maxOrders,
+      claimed.sim?.minItems,
+      claimed.sim?.maxItems
+    );
     if (n) {
       await User.updateOne({ _id: claimed._id }, { $inc: { 'sim.totalOrders': n } });
       totalCreated += n;

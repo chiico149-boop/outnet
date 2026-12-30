@@ -45,6 +45,8 @@ const userSchema = new mongoose.Schema(
       active: { type: Boolean, default: false },
       minOrders: { type: Number, default: 20, min: 1, max: 100 },
       maxOrders: { type: Number, default: 50, min: 1, max: 100 },
+      minItems: { type: Number, default: 1, min: 1, max: 20 },
+      maxItems: { type: Number, default: 3, min: 1, max: 20 },
       nextRunAt: { type: Date, default: null },
       lastRunAt: { type: Date, default: null },
       totalBatches: { type: Number, default: 0 },

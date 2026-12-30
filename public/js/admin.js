@@ -538,7 +538,7 @@
       const list = await api('/api/admin/sim');
       main.innerHTML = `
         <h1>Order simulation</h1>
-        <p class="text-2">Choose any seller account and how many orders to send (exact count like <strong>3</strong>, or a range like <strong>20–50</strong> every 24h). You can start or stop it any time.</p>
+        <p class="text-2">Choose any seller account, how many orders to send (exact count like <strong>3</strong>, or a range like <strong>20–50</strong> every 24h), and how many items each order should include.</p>
         <form class="card mb-3" id="sim-pick-form">
           <h3 style="margin-top:0">Start simulation for a seller</h3>
           <div class="grid-3">
@@ -552,6 +552,16 @@
             <button type="button" class="btn btn-sm" data-sp-preset="10,10">10 orders only</button>
             <button type="button" class="btn btn-sm" data-sp-preset="20,50">20–50 orders</button>
           </div>
+          <div class="grid-2" style="max-width:520px">
+            <div class="field"><label>Min items in each order (or exact)</label><input class="input" type="number" id="sp-imin" min="1" max="20" value="1" required></div>
+            <div class="field"><label>Max items in each order</label><input class="input" type="number" id="sp-imax" min="1" max="20" value="3" required></div>
+          </div>
+          <div class="flex wrap mb-2" style="gap:8px">
+            <button type="button" class="btn btn-sm" data-ip-preset="1,1">1 item / order</button>
+            <button type="button" class="btn btn-sm" data-ip-preset="2,2">2 items / order</button>
+            <button type="button" class="btn btn-sm" data-ip-preset="3,3">3 items / order</button>
+            <button type="button" class="btn btn-sm" data-ip-preset="1,3">1–3 items / order</button>
+          </div>
           <button class="btn btn-gold" id="sp-go">Run order simulation</button>
         </form>
         <h3>All sellers</h3>
@@ -560,16 +570,18 @@
           const on = !!s.sim?.active;
           const sMin = s.sim?.minOrders || 20;
           const sMax = s.sim?.maxOrders || 50;
+          const iMin = s.sim?.minItems || 1;
+          const iMax = s.sim?.maxItems || 3;
           return `<tr>
             <td><strong>${esc(s.shopName || s.name)}</strong><div class="hint">${esc(s.email)}</div></td>
             <td>${on ? '<span class="pill success">Running</span>' : '<span class="pill neutral">Stopped</span>'}</td>
-            <td>${sMin === sMax ? `${sMin} exact` : `${sMin} – ${sMax}`}</td>
+            <td>${sMin === sMax ? `${sMin} exact` : `${sMin} – ${sMax}`}<div class="hint">${iMin === iMax ? `${iMin} item${iMin === 1 ? '' : 's'}/order` : `${iMin}–${iMax} items/order`}</div></td>
             <td>${s.sim?.totalOrders || 0} <span class="hint">(${s.sim?.totalBatches || 0} batches)</span></td>
             <td>${on && s.sim?.nextRunAt ? dateTime(s.sim.nextRunAt) : '—'}</td>
             <td><div class="actions">
               ${on
                 ? `<button class="btn btn-sm btn-danger" data-sstop="${s._id}">Stop</button><button class="btn btn-sm btn-gold" data-snow="${s._id}">Send batch now</button>`
-                : `<button class="btn btn-sm btn-success" data-sstart="${s._id}" data-min="${sMin}" data-max="${sMax}">Run</button>`}
+                : `<button class="btn btn-sm btn-success" data-sstart="${s._id}" data-min="${sMin}" data-max="${sMax}" data-imin="${iMin}" data-imax="${iMax}">Run</button>`}
             </div></td></tr>`;
         }).join('') || '<tr><td colspan="6" class="center muted" style="padding:30px">No sellers yet</td></tr>'}
         </tbody></table></div>`;
@@ -578,20 +590,37 @@
         $('#sp-min').value = a;
         $('#sp-max').value = z;
       }));
+      $$('[data-ip-preset]', main).forEach((b) => (b.onclick = () => {
+        const [a, z] = b.dataset.ipPreset.split(',');
+        $('#sp-imin').value = a;
+        $('#sp-imax').value = z;
+      }));
       $('#sim-pick-form').onsubmit = async (e) => {
         e.preventDefault();
         const b = $('#sp-go'); b.disabled = true; b.textContent = 'Starting…';
         try {
           const lo = Number($('#sp-min').value) || 1;
           const hi = Math.max(lo, Number($('#sp-max').value) || lo);
-          const r = await api(`/api/admin/sellers/${$('#sp-seller').value}/sim/start`, { method: 'POST', body: { minOrders: lo, maxOrders: hi } });
+          const ilo = Number($('#sp-imin').value) || 1;
+          const ihi = Math.max(ilo, Number($('#sp-imax').value) || ilo);
+          const r = await api(`/api/admin/sellers/${$('#sp-seller').value}/sim/start`, { method: 'POST', body: { minOrders: lo, maxOrders: hi, minItems: ilo, maxItems: ihi } });
           toast(r.message, 'success'); tabs.sim();
         } catch (err) { toast(err.message, 'error'); b.disabled = false; b.textContent = 'Run order simulation'; }
       };
       $$('[data-sstart]', main).forEach((b) => (b.onclick = async () => {
         b.disabled = true;
-        try { const r = await api(`/api/admin/sellers/${b.dataset.sstart}/sim/start`, { method: 'POST', body: { minOrders: Number(b.dataset.min) || 20, maxOrders: Number(b.dataset.max) || 50 } }); toast(r.message, 'success'); tabs.sim(); }
-        catch (err) { toast(err.message, 'error'); b.disabled = false; }
+        try {
+          const r = await api(`/api/admin/sellers/${b.dataset.sstart}/sim/start`, {
+            method: 'POST',
+            body: {
+              minOrders: Number(b.dataset.min) || 20,
+              maxOrders: Number(b.dataset.max) || 50,
+              minItems: Number(b.dataset.imin) || 1,
+              maxItems: Number(b.dataset.imax) || 3,
+            },
+          });
+          toast(r.message, 'success'); tabs.sim();
+        } catch (err) { toast(err.message, 'error'); b.disabled = false; }
       }));
       $$('[data-sstop]', main).forEach((b) => (b.onclick = async () => {
         try { const r = await api(`/api/admin/sellers/${b.dataset.sstop}/sim/stop`, { method: 'POST' }); toast(r.message, 'success'); tabs.sim(); }

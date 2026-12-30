@@ -172,10 +172,12 @@ const daysAgo = (d) => new Date(Date.now() - d * 86400000);
 // Creates the master-catalog item + the seller listing (+ a few reviews) for one demo product
 async function createProductPair(p, { catBySlug, sellerDocs, admin, idx = 0, total = 1 }) {
   const cat = catBySlug[p.cat];
+  const sellPrice = Math.round((p.price + 150) * 100) / 100;
+  const sellCompare = p.compare > 0 ? Math.round((p.compare + 150) * 100) / 100 : 0;
   const catalogItem = await Product.create({
     title: p.title,
     description: p.desc,
-    price: Math.round(p.price * 0.55 * 100) / 100,
+    price: Math.round(sellPrice * 0.7 * 100) / 100,
     images: [IMG(p.img)],
     category: cat._id,
     seller: admin._id,
@@ -187,8 +189,8 @@ async function createProductPair(p, { catBySlug, sellerDocs, admin, idx = 0, tot
   const listing = await Product.create({
     title: p.title,
     description: p.desc,
-    price: p.price,
-    comparePrice: p.compare,
+    price: sellPrice,
+    comparePrice: sellCompare,
     images: [IMG(p.img)],
     category: cat._id,
     seller: sellerDocs[p.seller]._id,
@@ -229,18 +231,21 @@ async function addExtraProducts({ catBySlug, sellerDocs, admin }) {
   const catalogMap = new Map();
   if (needCatalog.length) {
     const insertedCat = await Product.insertMany(
-      needCatalog.map(({ p }) => ({
-        title: p.title,
-        description: p.desc,
-        price: Math.round(p.price * 0.55 * 100) / 100,
-        images: [IMG(p.img)],
-        category: catBySlug[p.cat]._id,
-        seller: admin._id,
-        stock: 500,
-        sizes: p.sizes,
-        colors: p.colors,
-        isCatalog: true,
-      }))
+      needCatalog.map(({ p }) => {
+        const sellPrice = Math.round((p.price + 150) * 100) / 100;
+        return {
+          title: p.title,
+          description: p.desc,
+          price: Math.round(sellPrice * 0.7 * 100) / 100,
+          images: [IMG(p.img)],
+          category: catBySlug[p.cat]._id,
+          seller: admin._id,
+          stock: 500,
+          sizes: p.sizes,
+          colors: p.colors,
+          isCatalog: true,
+        };
+      })
     );
     insertedCat.forEach((doc, idx) => catalogMap.set(IMG(needCatalog[idx].p.img), doc._id));
   }
@@ -267,8 +272,8 @@ async function addExtraProducts({ catBySlug, sellerDocs, admin }) {
     missing.map(({ p, i }, idx) => ({
       title: p.title,
       description: p.desc,
-      price: p.price,
-      comparePrice: p.compare,
+      price: Math.round((p.price + 150) * 100) / 100,
+      comparePrice: p.compare > 0 ? Math.round((p.compare + 150) * 100) / 100 : 0,
       images: [IMG(p.img)],
       category: catBySlug[p.cat]._id,
       seller: sellerDocs[p.seller]._id,
@@ -343,6 +348,7 @@ async function seedDatabase({ wipe = true, quiet = false } = {}) {
     await createProductPair(p, { catBySlug, sellerDocs, admin, idx: i, total: products.length });
   }
   await addExtraProducts({ catBySlug, sellerDocs, admin });
+  await require('../models/Meta').updateOne({ key: 'prices-150-profit-30-v1' }, { $set: { value: true } }, { upsert: true });
 
   // Discount codes + newsletter welcome code
   await Coupon.updateOne({ code: 'WELCOME10' }, { $setOnInsert: { code: 'WELCOME10', percent: 10, active: true } }, { upsert: true });

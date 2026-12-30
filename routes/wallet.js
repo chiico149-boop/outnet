@@ -49,7 +49,7 @@ router.get('/', async (req, res) => {
     seenOrders.add(oid);
     const cost = s.details?.cost !== undefined
       ? Math.round(s.details.cost * 100) / 100
-      : Math.round((costByOrder[s.details?.orderId || ''] || s.amount * 0.75) * 100) / 100;
+      : Math.round((costByOrder[s.details?.orderId || ''] || s.amount * 0.7) * 100) / 100;
     const profit = s.details?.profit !== undefined
       ? Math.round(s.details.profit * 100) / 100
       : Math.round((s.amount - cost) * 100) / 100;

@@ -254,7 +254,7 @@ router.post('/catalog/:id/choose', requireVerifiedSeller, async (req, res) => {
   const already = await Product.exists({ seller: req.user._id, sourceProduct: src._id });
   if (already) return res.status(409).json({ message: 'You already list this product' });
 
-  const price = Number(req.body.price) || Math.round(src.price * 1.35 * 100) / 100;
+  const price = Number(req.body.price) || Math.round((src.price / 0.7) * 100) / 100;
   if (price < src.price) return res.status(400).json({ message: `Price must be at least the supplier cost ($${src.price.toFixed(2)})` });
 
   const listing = await Product.create({
@@ -276,8 +276,8 @@ router.post('/catalog/:id/choose', requireVerifiedSeller, async (req, res) => {
 const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
 
 // Helper: Step 1 of order flow (Seller confirms order).
-// Verifies wallet >= order price, deducts supplier cost (70-80% of sale price -> 20-30% profit),
-// and marks order 'confirmed' (awaiting admin payment confirmation before sale payout + profit is credited).
+// Verifies wallet >= order price, deducts supplier cost (65-75% of sale price -> 25-35% profit, default 30%),
+// and marks order 'confirmed' (awaiting delivery & admin payment confirmation before sale payout + profit is credited).
 async function confirmOrderFromWallet(orderId, sellerId) {
   const existing = await Order.findOne({ _id: orderId, 'items.seller': sellerId, status: 'pending', credited: false }).lean();
   if (!existing) return { notFound: true };
@@ -285,7 +285,7 @@ async function confirmOrderFromWallet(orderId, sellerId) {
   const myItems = existing.items.filter((i) => String(i.seller) === String(sellerId));
   const orderRevenue = round2(myItems.reduce((a, i) => a + i.price * i.qty, 0));
 
-  // Look up supplier cost from linked catalog products (clamped so profit is 20%-30%, default 25%)
+  // Look up supplier cost from linked catalog products (clamped so profit is 25%-35%, default 30%)
   const prodDocs = await Product.find({ _id: { $in: myItems.map((i) => i.product) } }).select('sourceProduct').lean();
   const srcIds = prodDocs.map((p) => p.sourceProduct).filter(Boolean);
   const srcDocs = srcIds.length ? await Product.find({ _id: { $in: srcIds } }).select('price').lean() : [];
@@ -295,14 +295,14 @@ async function confirmOrderFromWallet(orderId, sellerId) {
   let supplierCost = 0;
   for (const it of myItems) {
     const sid = prodToSrc[String(it.product)];
-    const minUnit = round2(it.price * 0.7);
-    const maxUnit = round2(it.price * 0.8);
+    const minUnit = round2(it.price * 0.65);
+    const maxUnit = round2(it.price * 0.75);
     const unitCost = sid && srcPrice[sid] > 0 && srcPrice[sid] < it.price
       ? Math.min(maxUnit, Math.max(srcPrice[sid], minUnit))
-      : round2(it.price * 0.75);
+      : round2(it.price * 0.7);
     supplierCost += unitCost * it.qty;
   }
-  supplierCost = round2(Math.min(round2(orderRevenue * 0.8), Math.max(supplierCost, round2(orderRevenue * 0.7))));
+  supplierCost = round2(Math.min(round2(orderRevenue * 0.75), Math.max(supplierCost, round2(orderRevenue * 0.65))));
   const expectedProfit = round2(orderRevenue - supplierCost);
 
   // 1. Wallet must cover the order's product price; deduct supplier cost atomically

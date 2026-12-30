@@ -129,6 +129,72 @@ async function addExtras() {
 }
 
 const JAMES_VERSION = 'james-seller-v6';
+const PRICE_MIGRATION_VERSION = 'prices-150-profit-30-v1';
+
+async function migratePriceAndProfit() {
+  const Meta = require('../models/Meta');
+  if (await Meta.exists({ key: PRICE_MIGRATION_VERSION })) return null;
+
+  const lockKey = 'lock-' + PRICE_MIGRATION_VERSION;
+  const now = Date.now();
+  try {
+    await Meta.create({ key: lockKey, value: now });
+  } catch (err) {
+    if (err.code !== 11000) throw err;
+    const took = await Meta.findOneAndUpdate({ key: lockKey, value: { $lt: now - 120000 } }, { value: now });
+    if (!took) return null;
+  }
+
+  try {
+    const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+    const listingRes = await Product.updateMany(
+      { isCatalog: false },
+      [
+        {
+          $set: {
+            price: { $round: [{ $add: ['$price', 150] }, 2] },
+            comparePrice: {
+              $cond: [
+                { $gt: ['$comparePrice', 0] },
+                { $round: [{ $add: ['$comparePrice', 150] }, 2] },
+                0,
+              ],
+            },
+          },
+        },
+      ],
+      { timestamps: false, strict: false }
+    );
+
+    const linkedListings = await Product.find({ isCatalog: false, sourceProduct: { $exists: true, $ne: null } })
+      .sort({ _id: 1 })
+      .select('sourceProduct price')
+      .lean();
+    const retailBySource = new Map();
+    for (const l of linkedListings) {
+      const k = String(l.sourceProduct);
+      if (!retailBySource.has(k)) retailBySource.set(k, Number(l.price) || 0);
+    }
+
+    const catalogItems = await Product.find({ isCatalog: true }).select('_id price').lean();
+    const ops = catalogItems.map((c) => {
+      const retail = retailBySource.get(String(c._id));
+      const newCost = retail > 0 ? round2(retail * 0.7) : round2((Number(c.price) || 0) + 105);
+      return {
+        updateOne: {
+          filter: { _id: c._id },
+          update: { $set: { price: newCost } },
+        },
+      };
+    });
+    if (ops.length) await Product.bulkWrite(ops);
+
+    await Meta.updateOne({ key: PRICE_MIGRATION_VERSION }, { $set: { value: true } }, { upsert: true });
+    return { listingsUpdated: listingRes.modifiedCount || 0, catalogUpdated: ops.length };
+  } finally {
+    await Meta.deleteOne({ key: lockKey });
+  }
+}
 
 async function ensureJamesSeller() {
   const Meta = require('../models/Meta');
@@ -196,7 +262,14 @@ async function runMigrations() {
   } catch (err) {
     console.error('Migration james error:', err.message);
   }
-  return { pngToWebp: r, extras, james };
+  let pricing = null;
+  try {
+    pricing = await migratePriceAndProfit();
+    if (pricing) console.log('✔ Migration price+150/profit30:', JSON.stringify(pricing));
+  } catch (err) {
+    console.error('Migration pricing error:', err.message);
+  }
+  return { pngToWebp: r, extras, james, pricing };
 }
 
 module.exports = { runMigrations, dedupeProducts, PNG_RX };

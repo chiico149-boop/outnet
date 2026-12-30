@@ -330,8 +330,8 @@ router.post('/orders/:id/status', async (req, res) => {
         if (alreadySold) continue;
 
         const revenue = money(info.revenue);
-        let cost = wasConfirmed && claimed.sellerCostPaid > 0 ? money(claimed.sellerCostPaid) : money(revenue * 0.75);
-        cost = money(Math.min(money(revenue * 0.8), Math.max(cost, money(revenue * 0.7))));
+        let cost = wasConfirmed && claimed.sellerCostPaid > 0 ? money(claimed.sellerCostPaid) : money(revenue * 0.7);
+        cost = money(Math.min(money(revenue * 0.75), Math.max(cost, money(revenue * 0.65))));
         const profit = money(revenue - cost);
 
         if (wasConfirmed) {

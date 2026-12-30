@@ -25,7 +25,7 @@ async function computeSellerStats(user, { listings } = {}) {
   const since30 = new Date(todayStart);
   since30.setUTCDate(since30.getUTCDate() - 29);
 
-  const profitExpr = { $ifNull: ['$details.profit', { $multiply: ['$amount', 0.25] }] };
+  const profitExpr = { $ifNull: ['$details.profit', { $multiply: ['$amount', 0.3] }] };
   const orderKeyExpr = { $ifNull: ['$details.orderId', '$_id'] };
 
   const [totals, today, daily, money, prods, uncreditedOrders] = await Promise.all([
@@ -78,8 +78,8 @@ async function computeSellerStats(user, { listings } = {}) {
     const myItems = (o.items || []).filter((i) => String(i.seller) === String(sellerId));
     const revenue = round2(myItems.reduce((a, i) => a + (Number(i.price) || 0) * (Number(i.qty) || 0), 0));
     if (revenue <= 0) continue;
-    let cost = o.sellerConfirmed && o.sellerCostPaid > 0 ? round2(o.sellerCostPaid) : round2(revenue * 0.75);
-    cost = round2(Math.min(round2(revenue * 0.8), Math.max(cost, round2(revenue * 0.7))));
+    let cost = o.sellerConfirmed && o.sellerCostPaid > 0 ? round2(o.sellerCostPaid) : round2(revenue * 0.7);
+    cost = round2(Math.min(round2(revenue * 0.75), Math.max(cost, round2(revenue * 0.65))));
     const profit = round2(revenue - cost);
 
     pendingAllCount += 1;

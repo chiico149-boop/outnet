@@ -60,7 +60,7 @@ async function ensureListingsAndReviews(jamesId) {
         add.map((c, i) => ({
           title: c.title,
           description: c.description,
-          price: round2(c.price * 1.35),
+          price: round2(c.price / 0.7),
           images: c.images,
           category: c.category,
           seller: jamesId,
@@ -98,9 +98,9 @@ async function unitCosts(listings) {
   const out = {};
   for (const p of listings) {
     const sp = p.sourceProduct ? srcPrice[String(p.sourceProduct)] : 0;
-    const minCost = round2(p.price * 0.7);
-    const maxCost = round2(p.price * 0.8);
-    out[String(p._id)] = sp > 0 && sp < p.price ? Math.min(maxCost, Math.max(minCost, sp)) : round2(p.price * 0.75);
+    const minCost = round2(p.price * 0.65);
+    const maxCost = round2(p.price * 0.75);
+    out[String(p._id)] = sp > 0 && sp < p.price ? Math.min(maxCost, Math.max(minCost, sp)) : round2(p.price * 0.7);
   }
   return out;
 }

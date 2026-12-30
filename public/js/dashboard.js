@@ -187,7 +187,7 @@
         <div class="catalog-grid" id="catalog-grid"></div>`;
       const draw = (list) => {
         $('#catalog-grid').innerHTML = list.map((p) => {
-          const suggested = Math.round(p.price * 1.35 * 100) / 100;
+          const suggested = Math.round((p.price / 0.7) * 100) / 100;
           return `<div class="catalog-item">
             <img src="${esc(p.images[0])}" alt="${esc(p.title)}" loading="lazy">
             <div class="body">
